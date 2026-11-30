@@ -34,7 +34,7 @@ function merged(kind) {
     else if (i >= 0) list[i] = { ...list[i], ...o.data, _pending: true }; else list.push({ id: o.id, ...o.data, kind: 'manual', since: todayISO(), _pending: true }); }
   return list;
 }
-const brands = (all) => merged('brand').filter((b) => all || !b.archived);
+const brands = (all) => merged('brand').filter((b) => all || !b.archived).map((b) => { const soc = D.web[b.id]?.current?.social ?? {}; return { ...b, instagram: b.instagram || soc.instagram || '', youtube: b.youtube || (soc.youtube ? 'https://www.youtube.com/' + soc.youtube : ''), _auto: !b.instagram && !!soc.instagram }; });
 const rivals = () => brands().filter((b) => !b.self);
 const bname = (id) => merged('brand').find((b) => b.id === id)?.name ?? id;
 const ads = () => merged('ad');
@@ -47,6 +47,8 @@ async function submit(op) {
   if (!r.ok) throw new Error('Kaydedilemedi (HTTP ' + r.status + ').');
   try { localStorage.setItem(PEND, JSON.stringify([...pend(), { ...full, at: new Date().toISOString() }])); } catch {}
 }
+const refreshBtn = () => `<button class="btn" data-refresh${H.publish ? '' : ' disabled'} title="Tüm kaynakları şimdi yeniden çeker">Şimdi güncelle</button>`;
+function bindRefresh(view) { $$('[data-refresh]', view).forEach((b) => (b.onclick = async () => { b.disabled = true; b.textContent = 'Başlatılıyor…'; try { const { repo, token, branch } = H.publish; const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/gunluk-guncelleme.yml/dispatches`, { method: 'POST', headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json' }, body: JSON.stringify({ ref: branch }) }); if (!r.ok) throw new Error('HTTP ' + r.status); b.textContent = 'Başlatıldı'; H.toast('Güncelleme başlatıldı. Yaklaşık 7 dakika sonra sayfayı yenileyin.'); } catch (e) { b.disabled = false; b.textContent = 'Şimdi güncelle'; H.toast(`Başlatılamadı (${e.message}).`, 'err'); } })); }
 const pendNote = () => (pend().length ? `<div class="note">${pend().length} değişiklik kaydedildi ve yayınlanıyor; ekip arkadaşlarınız bir iki dakika içinde görür.</div>` : '');
 
 /* ---------- Türetilmiş veri ---------- */
@@ -115,9 +117,9 @@ const pages = {
         <div class="card kpi"><div class="l">Son 7 günde web değişikliği</div><div class="v num">${num(changes(7).length)}</div><div class="s">${R.filter((b) => webOf(b)?.status === 'ok').length} sitenin ana sayfası izleniyor</div></div></div>
       ${!gConn || !D.instagram || !D.youtube ? `<div class="note warn"><b>Bağlı olmayan kaynaklar var:</b> ${[!gConn && 'Google reklamları', !D.instagram && 'Instagram', !D.youtube && 'YouTube'].filter(Boolean).join(', ')}. Bağlanana kadar akışta yalnızca web değişiklikleri ve elle kaydedilen reklamlar görünür. <a href="#/p/kaynaklar">Nasıl bağlanır?</a></div>` : ''}
       ${ins.length ? `<div class="card"><div class="card-head"><div><h2>Öne çıkanlar</h2><p class="muted small">Kurallarla üretilir; yapay zekâ değildir</p></div><a class="btn small" href="#/p/firsatlar">Tümü</a></div>${ins.map(insRow).join('')}</div>` : ''}
-      <div class="bar"><div class="seg scroll" role="tablist" aria-label="Kanal">${kinds.map(([k, l]) => `<button data-fk="${k}" class="${F.feed === k ? 'on' : ''}">${l}</button>`).join('')}</div><span class="grow"></span><span class="small muted">Son 60 gün · ${list.length} adım</span></div>
+      <div class="bar"><div class="seg scroll" role="tablist" aria-label="Kanal">${kinds.map(([k, l]) => `<button data-fk="${k}" class="${F.feed === k ? 'on' : ''}">${l}</button>`).join('')}</div><span class="grow"></span><span class="small muted">Son 60 gün · ${list.length} adım · veri ${when(GEN)}</span>${refreshBtn()}</div>
       ${list.length ? `<div class="pz-feedg">${list.slice(0, 90).map(feedCard).join('')}</div>` : `<div class="card empty"><b>Henüz kayıtlı adım yok</b>Kaynaklar bağlandıkça ve siteler değiştikçe rakiplerin attığı her adım burada tarih sırasıyla görünür.</div>`}`;
-    $$('[data-fk]', view).forEach((b) => (b.onclick = () => { F.feed = b.dataset.fk; route('genel'); }));
+    bindRefresh(view); $$('[data-fk]', view).forEach((b) => (b.onclick = () => { F.feed = b.dataset.fk; route('genel'); }));
     view.querySelectorAll('[data-web]').forEach((a) => (a.onclick = () => { F.web = a.dataset.web; }));
   },
 
@@ -126,7 +128,7 @@ const pages = {
     const st = (ok, n, miss) => (ok ? `<b class="num">${n}</b>` : `<span class="tag">${miss}</span>`);
     view.innerHTML = `${pendNote()}<div class="bar"><span class="small muted">${list.filter((b) => !b.archived).length} marka takipte${list.some((b) => b.archived) ? ` · ${list.filter((b) => b.archived).length} arşivde` : ''}</span><span class="grow"></span><button class="btn primary" id="bNew">${ic('i-plus')}Marka ekle</button></div>
       <div class="pz-brands">${list.map((b) => { const g = gAds(b), y = yt(b), i = ig(b); return `<div class="card pz-brand${b.archived ? ' arch' : ''}" data-bid="${esc(b.id)}" tabindex="0" role="button"><div class="pz-bh"><span class="pz-av">${esc(b.name.slice(0, 1))}</span><div><b>${esc(b.name)}</b><div class="small muted">${esc(hostOf(b.web) || 'Web adresi yok')}</div></div>${b._pending ? '<span class="tag acc">Yayınlanıyor</span>' : b.archived ? '<span class="tag">Arşiv</span>' : ''}</div>
-        <div class="pz-bm"><div><span>Google reklamı</span>${st(g, g ? `${gActive(b).length} aktif` : '', advId(b) ? 'Veri bekleniyor' : 'Kimlik girilmedi')}</div><div><span>Instagram</span>${st(i?.posts, i?.followers != null ? num(i.followers) + ' takipçi' : 'Bağlı', b.instagram ? 'Veri bekleniyor' : 'Hesap girilmedi')}</div><div><span>YouTube</span>${st(y?.videos, y?.channel?.subs != null ? num(y.channel.subs) + ' abone' : 'Bağlı', b.youtube ? 'Veri bekleniyor' : 'Kanal girilmedi')}</div><div><span>Web izleme</span>${webTag(b)}</div></div></div>`; }).join('')}</div>`;
+        <div class="pz-bm"><div><span>Google reklamı</span>${st(g, g ? `${gActive(b).length} aktif` : '', D.google ? 'Eşleşme yok' : 'Bağlı değil')}</div><div><span>Instagram</span>${st(i?.posts, i?.followers != null ? num(i.followers) + ' takipçi' : 'Bağlı', b.instagram ? (D.instagram ? 'Veri yok' : '@' + handle(b.instagram)) : 'Hesap bulunamadı')}</div><div><span>YouTube</span>${st(y?.videos, y?.channel?.subs != null ? num(y.channel.subs) + ' abone' : 'Bağlı', b.youtube ? (D.youtube ? 'Veri yok' : 'Kanal bulundu') : 'Kanal bulunamadı')}</div><div><span>Web izleme</span>${webTag(b)}</div></div></div>`; }).join('')}</div>`;
     $('#bNew').onclick = () => brandForm();
   },
 
@@ -137,7 +139,7 @@ const pages = {
       .sort((x, y) => (String(y.kind === 'goog' ? y.last : y.firstSeen ?? y.createdAt) > String(x.kind === 'goog' ? x.last : x.firstSeen ?? x.createdAt) ? 1 : -1));
     const gErr = D.google?.error, gNo = R.filter((b) => !advId(b));
     view.innerHTML = `${pendNote()}
-      ${!D.google ? `<div class="note warn"><b>Google reklamları henüz bağlı değil.</b> Google, Türkiye'de gösterilen reklamları resmî bir açık veri kümesinde yayımlıyor; bağlanınca rakiplerin Google, YouTube ve Görüntülü Reklam Ağı reklamları buraya kendiliğinden gelir. <a href="#/p/kaynaklar">Nasıl bağlanır?</a></div>` : gErr ? `<div class="note warn"><b>Google reklam verisi son denemede alınamadı.</b> ${esc(gErr)}</div>` : gNo.length ? `<div class="note">Google reklamveren kimliği girilmemiş markalar: ${gNo.map((b) => esc(b.name)).join(', ')}. Marka kartından ekleyin.</div>` : ''}
+      ${!D.google ? `<div class="note warn"><b>Google reklamları henüz bağlı değil.</b> Google, Türkiye'de gösterilen reklamları resmî bir açık veri kümesinde yayımlıyor; bağlanınca rakiplerin Google, YouTube ve Görüntülü Reklam Ağı reklamları buraya kendiliğinden gelir. <a href="#/p/kaynaklar">Nasıl bağlanır?</a></div>` : gErr ? `<div class="note warn"><b>Google reklam verisi son denemede alınamadı.</b> ${esc(gErr)}</div>` : ''}
       <div class="card"><div class="card-head"><div><h2>Meta (Instagram / Facebook) reklamları</h2><p class="muted small">Meta, Türkiye'deki reklamları dışarıya veri olarak vermiyor; yalnızca kendi sayfasında gösteriyor. Aşağıdaki düğme markanın şu an yayındaki tüm reklamlarını Meta'nın sayfasında açar: videolar orada izlenir. Saklamak istediğinizi "Reklam ekle" ile kaydedin.</p></div><button class="btn primary" id="aNew">${ic('i-plus')}Reklam ekle</button></div>
         <div class="pz-chips">${R.map((b) => `<a class="btn small" href="${esc(libLinks(b)[0][1])}" target="_blank" rel="noopener noreferrer">${esc(b.name)} · yayındaki Meta reklamları ↗</a>`).join('')}</div></div>
       <div class="bar"><div class="mh-search"><input id="aq" type="search" value="${esc(f.q)}" placeholder="Marka, konu, reklam metni ya da etiket" aria-label="Reklamlarda ara"></div></div>
@@ -176,7 +178,7 @@ const pages = {
   },
 
   karsilastir(view) {
-    const all = rivals(); F.cmp ??= all.filter((b) => !b.self).slice(0, 5).map((b) => b.id);
+    const all = brands(); F.cmp ??= all.slice(0, 6).map((b) => b.id);
     const sel = all.filter((b) => F.cmp.includes(b.id)), A = ads(), w7 = (b) => (webOf(b)?.status === 'ok' ? (webOf(b).changes ?? []).filter((c) => c.at >= new Date(Date.now() - 30 * 864e5).toISOString()).length : null);
     const g30 = (b) => (gAds(b) ? gAds(b).filter((a) => (a.first ?? '') >= since(30)).length : null), share = (b, fm) => { const a = gActive(b); return gAds(b) && a.length ? (a.filter((x) => x.format === fm).length / a.length) * 100 : null; };
     const rows = [['Aktif Google reklamı (son 7 gün)', (b) => (gAds(b) ? gActive(b).length : null), num, 'goog'], ['Son 30 günde yeni Google reklamı', g30, num, 'goog'], ['Aktif reklamlarda video payı', (b) => share(b, 'VIDEO'), (v) => pct(v), 'goog'], ['Instagram takipçi', (b) => ig(b)?.followers ?? null, num, 'ig'], ['Son 30 günde Instagram gönderisi', (b) => (ig(b)?.posts ? ig(b).posts.filter((p) => p.at.slice(0, 10) >= since(30)).length : null), num, 'ig'], ['YouTube abone', (b) => yt(b)?.channel?.subs ?? null, num, 'yt'], ['Son 30 günde YouTube videosu', (b) => (yt(b)?.videos ? yt(b).videos.filter((v) => v.at.slice(0, 10) >= since(30)).length : null), num, 'yt'], ['Son 30 günde ana sayfa değişikliği', w7, num, 'site'], ['Kaydedilen reklam', (b) => A.filter((a) => a.brand === b.id).length || null, num, 'man']];
@@ -196,12 +198,13 @@ const pages = {
   },
 
   kaynaklar(view) {
+    setTimeout(() => bindRefresh(view), 0);
     const R = rivals(), ok = R.filter((b) => webOf(b)?.status === 'ok').length, bad = R.filter((b) => b.web && webOf(b) && webOf(b).status !== 'ok');
     const cnt = (o, k) => (o?.brands ? Object.values(o.brands).filter((x) => x[k]?.length).length : 0), stt = (o, k, label) => (!o ? ['warn', 'Bağlı değil'] : o.error && !cnt(o, k) ? ['neg', 'Hata'] : ['pos', `Çalışıyor · ${cnt(o, k)} marka${o.error ? ' · kısmi hata' : ''}`]);
     const g = stt(D.google, 'ads'), y = stt(D.youtube, 'videos'), i = stt(D.instagram, 'posts');
     const rows = [
-      ['Google reklamları', g[0], g[1], `Google'ın resmî açık veri kümesi (Ads Transparency Center, BigQuery): Türkiye'de gösterilen Arama, YouTube ve Görüntülü Reklam Ağı reklamlarının biçimi, gösterim tarihleri ve Google'daki sayfası. Kreatif dosyası verilmez; bağlantıyla izlenir.${D.google?.error ? ' Son hata: ' + D.google.error : ''}${D.google?.bytes ? ` Son sorgu ${(D.google.bytes / 1e9).toFixed(1)} GB taradı (aylık ücretsiz kota 1.000 GB).` : ''} <b>Gerekli:</b> GCP_BQ_KEY secret'ı ve her markanın AR… reklamveren kimliği.`],
-      ['Instagram (organik gönderiler)', i[0], i[1], `Meta'nın resmî Business Discovery API'si: rakibin herkese açık gönderileri, Reels videoları, beğeni ve yorum sayıları. Videolar panelde oynatılır.${D.instagram?.error ? ' Son hata: ' + D.instagram.error : ''} <b>Gerekli:</b> META_TOKEN ve IG_USER_ID secret'ları (kendi Instagram işletme hesabınız).`],
+      ['Google reklamları', g[0], g[1], `Google'ın resmî açık veri kümesi (Ads Transparency Center, BigQuery): Türkiye'de gösterilen Arama, YouTube ve Görüntülü Reklam Ağı reklamlarının biçimi, gösterim tarihleri ve Google'daki sayfası. Kreatif dosyası verilmez; bağlantıyla izlenir.${D.google?.error ? ' Son hata: ' + D.google.error : ''}${D.google?.bytes ? ` Son sorgu ${(D.google.bytes / 1e9).toFixed(1)} GB taradı (aylık ücretsiz kota 1.000 GB).` : ''} Reklamveren, marka adından kendiliğinden bulunur. <b>Gerekli:</b> GCP_BQ_KEY secret'ı.`],
+      ['Instagram (organik gönderiler)', i[0], i[1], `Meta'nın resmî Business Discovery API'si: rakibin herkese açık gönderileri, Reels videoları, beğeni ve yorum sayıları. Videolar panelde oynatılır.${D.instagram?.error ? ' Son hata: ' + D.instagram.error : ''} Hesap adları markaların sitesinden kendiliğinden bulunur. <b>Gerekli:</b> META_TOKEN ve IG_USER_ID secret'ları (kendi Instagram işletme hesabınız).`],
       ['YouTube', y[0], y[1], `YouTube Data API: markanın kanalındaki videolar ve izlenme sayıları; panelde oynatılır.${D.youtube?.error ? ' Son hata: ' + D.youtube.error : ''} <b>Gerekli:</b> YOUTUBE_API_KEY secret'ı (ücretsiz).`],
       ['Rakip ana sayfaları', 'pos', `Çalışıyor · ${ok} / ${R.filter((b) => b.web).length} site`, 'Günde bir kez (Zen ve Atasay iki günde bir), kendini tanıtan istemciyle; robots.txt izin vermeyen ya da isteği reddeden site okunmaz.' + (bad.length ? ` Okunamayan: ${bad.map((b) => b.name).join(', ')}.` : '')],
       ['Meta (Instagram / Facebook) reklamları', '', 'Otomatik alınamıyor', 'Meta\'nın resmî API\'si ticari reklamlarda yalnızca AB ve Birleşik Krallık\'ta gösterilenleri verir; Türkiye\'deki reklamlar yalnızca Meta\'nın kendi sayfasında görülebilir. O sayfayı otomatik okumak Meta koşullarına aykırıdır. Her marka için "yayındaki reklamlar" bağlantısı verilir; beğendiğiniz reklam elle kaydedilir.'],
@@ -209,7 +212,8 @@ const pages = {
       ['Reklam harcaması, gösterim, hedef kitle', '', 'Erişilemez', 'Rakiplerin reklam hesabı verisidir; hiçbir kaynakta yoktur ve gösterilmez.'],
       ['Yapay zekâ analizi', 'warn', 'Kurulu değil', 'Ücretli API anahtarı gerekir. Şu an hiçbir ekranda yapay zekâ çıktısı yoktur.'],
     ];
-    view.innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>Kaynak</th><th>Durum</th><th>Açıklama</th></tr></thead><tbody>${rows.map(([n, c, s, d]) => `<tr><td><b>${n}</b></td><td><span class="tag ${c}">${s}</span></td><td class="small">${d}</td></tr>`).join('')}</tbody></table></div>
+    view.innerHTML = `<div class="bar"><span class="small muted">Son veri paketi ${when(GEN)} · her sabah kendiliğinden yenilenir</span><span class="grow"></span>${refreshBtn()}</div><div class="tbl-wrap"><table><thead><tr><th>Kaynak</th><th>Durum</th><th>Açıklama</th></tr></thead><tbody>${rows.map(([n, c, s, d]) => `<tr><td><b>${n}</b></td><td><span class="tag ${c}">${s}</span></td><td class="small">${d}</td></tr>`).join('')}</tbody></table></div>
+      ${D.google?.brands ? `<div class="card"><div class="card-head"><div><h2>Google reklamveren eşleşmeleri</h2><p class="muted small">Her markanın reklamları hangi reklamveren hesabından alınıyor. Adla bulunan eşleşme yanlışsa marka kartına doğru AR… kimliğini girin.</p></div></div><div class="tbl-wrap"><table><thead><tr><th>Marka</th><th>Eşleşen reklamveren</th><th class="r">Reklam</th><th>Yöntem</th></tr></thead><tbody>${brands().map((b) => { const g = D.google.brands[b.id]; return `<tr><td><b>${esc(b.name)}</b></td><td class="small">${g?.matched?.length ? g.matched.map((m) => `${esc(m.name ?? m.legal ?? '')} <span class="muted num">${esc(m.id)}</span>`).join('<br>') : '<span class="muted">eşleşen yok</span>'}</td><td class="r num">${g ? g.ads.length : '—'}</td><td>${g ? (g.byName ? '<span class="tag warn">Adla bulundu</span>' : '<span class="tag pos">Kimlikle</span>') : ''}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
       <div class="card"><h2>Marka bazında web izleme</h2><div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>Marka</th><th>Durum</th><th>Son başarılı okuma</th><th>Not</th></tr></thead><tbody>${R.map((b) => { const w = webOf(b); return `<tr><td><b>${esc(b.name)}</b></td><td>${webTag(b)}</td><td class="num">${when(w?.lastOk)}</td><td class="small">${esc(w?.error ?? (b.web ? '' : 'Rakip Markalar sayfasından web adresi ekleyin'))}</td></tr>`; }).join('')}</tbody></table></div></div>
       <div class="note">Veri paketi: ${when(GEN)}. Veriler günde bir kez yenilenir; canlı akış değildir.</div>`;
   },
