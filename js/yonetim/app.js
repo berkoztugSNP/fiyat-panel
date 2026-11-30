@@ -2,7 +2,7 @@
 import * as DB from './store.js';
 import { D } from './store.js';
 import * as C from './calc.js';
-import { initKur } from './kur.js';
+import { initKur, kurNow } from './kur.js';
 import { money, pct, num, dTR, parseNum, X } from './calc.js';
 
 
@@ -148,7 +148,7 @@ const pages = {
       </div>
       <div class="card"><div class="filters"><div style="flex:1;min-width:200px"><label for="oq">Müşteri adı soyadı</label><input id="oq" type="search" value="${esc(F.q)}" placeholder="Ara"></div>
         <div style="flex:1;min-width:240px"><label>Göster</label><div class="seg" role="tablist">${[['', 'Tümü'], ['normal', 'Siparişler'], ['iade', 'İadeler']].map(([k, l]) => `<button data-kind="${k}" class="${(F.kind || '') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div></div></div>
-      ${list.length ? `<div class="tbl-wrap"><table><thead><tr>${o.dated ? '<th>Tarih</th>' : ''}<th>Müşteri</th><th class="r">Barkod etiket</th><th class="r">Hesaba gelen</th><th>Durum</th></tr></thead><tbody>${list.slice(F.page * N, F.page * N + N).map((x) => `<tr>${o.dated ? `<td class="num">${dTR(x.d)}</td>` : ''}<td><b>${esc(x.n)}</b></td><td class="r">${x.k ? `<input class="cell-in${D.labels[x.k] != null ? ' has' : ''}" inputmode="decimal" autocomplete="off" data-lbl="${x.k}" value="${D.labels[x.k] != null ? lblFmt(D.labels[x.k]) : ''}" placeholder="Gir" aria-label="${esc(x.n)} barkod etiket">` : '<span class="muted">—</span>'}</td><td class="r num"${x.r ? ' style="color:var(--text-3);text-decoration:line-through"' : ''}>${money(x.a)}</td><td>${x.r ? '<span class="tag neg">İade</span>' : '<span class="tag pos">Tamamlandı</span>'}</td></tr>`).join('')}</tbody></table></div>
+      ${list.length ? `<div class="tbl-wrap"><table><thead><tr>${o.dated ? '<th>Tarih</th>' : ''}<th>Müşteri</th><th class="r">Barkod etiket</th><th class="r">Hesaba gelen</th><th>Durum</th><th class="r" title="Maliyet = barkod etiket ÷ 3 × güncel dolar kuru. Kârlılık = (hesaba gelen − maliyet) ÷ maliyet">Kârlılık</th></tr></thead><tbody>${list.slice(F.page * N, F.page * N + N).map((x) => `<tr>${o.dated ? `<td class="num">${dTR(x.d)}</td>` : ''}<td><b>${esc(x.n)}</b></td><td class="r">${x.k ? `<input class="cell-in${D.labels[x.k] != null ? ' has' : ''}" inputmode="decimal" autocomplete="off" data-lbl="${x.k}" value="${D.labels[x.k] != null ? lblFmt(D.labels[x.k]) : ''}" placeholder="Gir" aria-label="${esc(x.n)} barkod etiket">` : '<span class="muted">—</span>'}</td><td class="r num"${x.r ? ' style="color:var(--text-3);text-decoration:line-through"' : ''}>${money(x.a)}</td><td>${x.r ? '<span class="tag neg">İade</span>' : '<span class="tag pos">Tamamlandı</span>'}</td><td class="r kar" data-kar="${x.k || ''}"></td></tr>`).join('')}</tbody></table></div>
       ${pg > 1 ? `<div class="pager"><button class="btn small" id="pp"${F.page === 0 ? ' disabled' : ''}>← Önceki</button><span class="small muted">Sayfa ${F.page + 1} / ${pg}</span><button class="btn small" id="pn"${F.page >= pg - 1 ? ' disabled' : ''}>Sonraki →</button></div>` : ''}`
         : `<div class="card empty"><b>Bu görünümde sipariş yok</b>Dönemi genişletmeyi ya da aramayı temizlemeyi deneyin.</div>`}
       <div class="small muted" id="lblSum"></div>
@@ -161,6 +161,7 @@ const pages = {
       try { DB.setLabel(el.dataset.lbl, v); el.value = v == null ? '' : lblFmt(v); el.classList.toggle('has', v != null); lblSum(view, list); } catch (err) { H.toast(err.message, 'err'); } }, { signal: abort() });
     view.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !e.target.dataset?.lbl) return; e.preventDefault(); const all = $$('[data-lbl]', view), i = all.indexOf(e.target); e.target.blur(); all[i + 1]?.focus(); all[i + 1]?.select(); }, { signal: abort(true) });
     lblSum(view, list);
+    document.addEventListener('kur', () => lblSum(view, list), { signal: abort(true) });
     let t; $('#oq').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { F.q = e.target.value; F.page = 0; re(); setTimeout(() => { const i = $('#oq'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }, 0); }, 250); };
     $$('[data-kind]', view).forEach((b) => (b.onclick = () => { F.kind = b.dataset.kind; F.page = 0; re(); }));
     if ($('#pp')) $('#pp').onclick = () => { F.page--; re(); scrollTo(0, 0); }; if ($('#pn')) $('#pn').onclick = () => { F.page++; re(); scrollTo(0, 0); };
@@ -242,8 +243,16 @@ const pages = {
 
 // Barkod etiket değeri: binlik ayraçlı sayı, para birimi yazılmaz
 const lblFmt = (v) => Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
-function lblSum(view, list) { const el = $('#lblSum', view); if (!el) return; const withL = list.filter((x) => !x.r && x.k && D.labels[x.k] != null), tot = withL.reduce((t, x) => t + D.labels[x.k], 0), got = withL.reduce((t, x) => t + x.a, 0), n = list.filter((x) => !x.r).length;
-  el.innerHTML = withL.length ? `Barkod etiket girilen ${withL.length} / ${n} sipariş · etiket toplamı <b>${lblFmt(tot)}</b> · bu siparişlerde hesaba gelen ${money(got, 0)}${tot ? ` (etiketin ${pct((got / tot) * 100)} kadarı)` : ''}${DB.labelsPending() || DB.pendingCount() ? ' · <b>kaydediliyor</b>' : ''}` : 'Barkod etiket: her siparişin satırındaki kutuya rakamı yazın; Enter ile sıradaki satıra geçilir. Girilen değer herkeste görünür.'; }
+// Ürün başı kârlılık: maliyet = barkod etiket ÷ 3 × güncel dolar satış kuru; kârlılık = (hesaba gelen − maliyet) ÷ maliyet
+const karOf = (x, rate) => { const l = D.labels[x.k]; if (x.r || !x.k || !(l > 0) || !rate) return null; const cost = (l / 3) * rate; return { cost, profit: x.a - cost, pct: ((x.a - cost) / cost) * 100 }; };
+const pct1 = (v) => (v < 0 ? '−' : '') + '%' + Math.abs(v).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const kurFmt = (r) => r.toLocaleString('tr-TR', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+function lblSum(view, list) { const el = $('#lblSum', view); if (!el) return; const rate = kurNow(), by = new Map(list.map((x) => [x.k, x]));
+  for (const td of $$('[data-kar]', view)) { const x = by.get(td.dataset.kar), k = x && karOf(x, rate);
+    td.innerHTML = k ? `<span class="kar-v"><b class="num ${k.profit >= 0 ? 'up' : 'down'}">${pct1(k.pct)}</b><span class="num">${k.profit >= 0 ? '+' : '−'}${money(Math.abs(k.profit), 0)}</span></span>` : `<span class="muted">${x && !x.r && D.labels[x.k] > 0 && !rate ? 'kur bekleniyor' : '—'}</span>`;
+    td.title = k ? `Maliyet: ${lblFmt(D.labels[x.k])} ÷ 3 × ${kurFmt(rate)} = ${money(k.cost, 0)} · Hesaba gelen: ${money(x.a, 0)}` : ''; }
+  const withL = list.filter((x) => !x.r && x.k && D.labels[x.k] != null), tot = withL.reduce((t, x) => t + D.labels[x.k], 0), got = withL.reduce((t, x) => t + x.a, 0), n = list.filter((x) => !x.r).length, cost = rate ? (tot / 3) * rate : 0;
+  el.innerHTML = withL.length ? `Barkod etiket girilen ${withL.length} / ${n} sipariş · etiket toplamı <b>${lblFmt(tot)}</b> · bu siparişlerde hesaba gelen ${money(got, 0)}${cost ? ` · maliyet ${money(cost, 0)} · <b>kârlılık ${pct1(((got - cost) / cost) * 100)}</b> (${got >= cost ? '+' : '−'}${money(Math.abs(got - cost), 0)})` : ''}${rate ? ` · kur ${kurFmt(rate)}` : ''}${DB.labelsPending() || DB.pendingCount() ? ' · <b>kaydediliyor</b>' : ''}<br>Kârlılık = (hesaba gelen − maliyet) ÷ maliyet; maliyet = barkod etiket ÷ 3 × <b>güncel</b> dolar kuru (satış tarihindeki kur değil).` : 'Barkod etiket: her siparişin satırındaki kutuya rakamı yazın; Enter ile sıradaki satıra geçilir. Kârlılık, etiket ÷ 3 × güncel dolar kuru maliyet sayılarak hesaplanır. Girilen değer herkeste görünür.'; }
 
 /* ---------- Durum ---------- */
 const F = { q: '', kind: '', page: 0, month: null, cat: null };
