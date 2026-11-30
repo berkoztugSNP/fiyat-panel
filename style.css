@@ -695,3 +695,5 @@ img.fadein{opacity:0;transition:opacity var(--d3) var(--ease)} img.fadein.ok{opa
 .sel-opt[data-dis]{color:var(--text-3)}
 select.sel-open{box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 55%,transparent)}
 @media (prefers-reduced-motion:reduce){.sel-menu{animation:none}}
+
+.bar select#rMonth{min-height:34px;font-size:var(--fs-foot);max-width:170px}

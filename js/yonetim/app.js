@@ -24,10 +24,19 @@ function rangeBar(extra = '') {
   const r = range();
   return `<div class="bar"><div class="seg scroll" role="tablist" aria-label="Dönem">${C.PRESETS.map(([k, l]) => `<button role="tab" data-preset="${k}" class="${Y.preset === k ? 'on' : ''}" aria-selected="${Y.preset === k}">${l}</button>`).join('')}</div>
     ${Y.preset === 'custom' ? `<input type="date" id="rFrom" value="${r.from}" aria-label="Başlangıç tarihi"><input type="date" id="rTo" value="${r.to}" aria-label="Bitiş tarihi">` : `<span class="small muted num">${dTR(r.from)} – ${dTR(r.to)}</span>`}
+    <select id="rMonth" aria-label="Ay seç" title="Bir ayın tamamını göster">${months().map(([v, l]) => `<option value="${v}"${v && r.from === v + '-01' && r.to === monthEnd(v) && Y.preset === 'custom' ? ' selected' : ''}>${l}</option>`).join('')}</select>
     <span class="grow"></span>${extra}</div>`;
+}
+const monthEnd = (ym) => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; };
+// Seçilebilir aylar: sipariş tablosundaki aylar ve son 12 ay (yeniden eskiye)
+function months() {
+  const set = new Set((X.orders?.rows ?? []).map((o) => o.d?.slice(0, 7)).filter(Boolean)), t = C.todayTR(); let [y, m] = t.split('-').map(Number);
+  for (let i = 0; i < 12; i++) { set.add(`${y}-${String(m).padStart(2, '0')}`); if (--m < 1) { m = 12; y--; } }
+  return [['', 'Ay seç'], ...[...set].filter((k) => k <= t.slice(0, 7)).sort().reverse().map((k) => [k, C.monthTR(k)])];
 }
 function bindRange(view, rerender) {
   $$('[data-preset]', view).forEach((b) => (b.onclick = () => { Y.preset = b.dataset.preset; Y.cmpCustom = null; if (Y.preset === 'custom' && !Y.custom) Y.custom = C.rangeOf('30d'); save(); rerender(); }));
+  const ms = $('#rMonth', view); if (ms) ms.onchange = () => { if (!ms.value) return; Y.preset = 'custom'; Y.custom = { from: ms.value + '-01', to: monthEnd(ms.value) }; Y.cmpCustom = null; save(); rerender(); };
   for (const [id, k] of [['#rFrom', 'from'], ['#rTo', 'to']]) { const el = $(id, view); if (el) el.onchange = () => { if (el.value) { Y.custom = { ...range(), [k]: el.value }; if (Y.custom.from > Y.custom.to) Y.custom[k === 'from' ? 'to' : 'from'] = el.value; save(); rerender(); } }; }
 }
 const delta = (cur, prev, invert) => { if (!Y.compare || prev == null || !prev) return ''; const d = (cur / prev - 1) * 100; if (!Number.isFinite(d)) return ''; const good = invert ? d < 0 : d > 0; return `<span class="delta ${Math.abs(d) < 0.05 ? 'flat' : good ? 'up' : 'down'}" title="Önceki döneme göre">${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${pct(Math.abs(d))}</span>`; };
@@ -138,12 +147,19 @@ const pages = {
       </div>
       <div class="card"><div class="filters"><div style="flex:1;min-width:200px"><label for="oq">Müşteri adı soyadı</label><input id="oq" type="search" value="${esc(F.q)}" placeholder="Ara"></div>
         <div style="flex:1;min-width:240px"><label>Göster</label><div class="seg" role="tablist">${[['', 'Tümü'], ['normal', 'Siparişler'], ['iade', 'İadeler']].map(([k, l]) => `<button data-kind="${k}" class="${(F.kind || '') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div></div></div>
-      ${list.length ? `<div class="tbl-wrap"><table><thead><tr>${o.dated ? '<th>Tarih</th>' : ''}<th>Müşteri</th><th class="r">Hesaba gelen</th><th>Durum</th></tr></thead><tbody>${list.slice(F.page * N, F.page * N + N).map((x) => `<tr>${o.dated ? `<td class="num">${dTR(x.d)}</td>` : ''}<td><b>${esc(x.n)}</b></td><td class="r num"${x.r ? ' style="color:var(--text-3);text-decoration:line-through"' : ''}>${money(x.a)}</td><td>${x.r ? '<span class="tag neg">İade</span>' : '<span class="tag pos">Tamamlandı</span>'}</td></tr>`).join('')}</tbody></table></div>
+      ${list.length ? `<div class="tbl-wrap"><table><thead><tr>${o.dated ? '<th>Tarih</th>' : ''}<th>Müşteri</th><th class="r">Barkod etiket</th><th class="r">Hesaba gelen</th><th>Durum</th></tr></thead><tbody>${list.slice(F.page * N, F.page * N + N).map((x) => `<tr>${o.dated ? `<td class="num">${dTR(x.d)}</td>` : ''}<td><b>${esc(x.n)}</b></td><td class="r">${x.k ? `<input class="cell-in${D.labels[x.k] != null ? ' has' : ''}" inputmode="decimal" autocomplete="off" data-lbl="${x.k}" value="${D.labels[x.k] != null ? lblFmt(D.labels[x.k]) : ''}" placeholder="Gir" aria-label="${esc(x.n)} barkod etiket">` : '<span class="muted">—</span>'}</td><td class="r num"${x.r ? ' style="color:var(--text-3);text-decoration:line-through"' : ''}>${money(x.a)}</td><td>${x.r ? '<span class="tag neg">İade</span>' : '<span class="tag pos">Tamamlandı</span>'}</td></tr>`).join('')}</tbody></table></div>
       ${pg > 1 ? `<div class="pager"><button class="btn small" id="pp"${F.page === 0 ? ' disabled' : ''}>← Önceki</button><span class="small muted">Sayfa ${F.page + 1} / ${pg}</span><button class="btn small" id="pn"${F.page >= pg - 1 ? ' disabled' : ''}>Sonraki →</button></div>` : ''}`
         : `<div class="card empty"><b>Bu görünümde sipariş yok</b>Dönemi genişletmeyi ya da aramayı temizlemeyi deneyin.</div>`}
+      <div class="small muted" id="lblSum"></div>
       ${o.undated ? `<div class="small muted">Tarihi okunamayan ${o.undated} satır dönem süzgecine girmiyor.</div>` : ''}`;
     const re = () => route('siparisler');
     bindRange(view, re); bindRefresh(view);
+    // Barkod etiket: yazıp Enter ya da başka kutuya geçince kaydedilir; tablo yeniden çizilmez (sıradaki kutuya devam edilebilsin)
+    view.addEventListener('change', (e) => { const el = e.target; if (!el.dataset?.lbl) return; const raw = el.value.trim(), v = raw === '' ? null : parseNum(raw);
+      if (raw !== '' && (v == null || v < 0)) { el.value = D.labels[el.dataset.lbl] != null ? lblFmt(D.labels[el.dataset.lbl]) : ''; return H.toast('Barkod etiket için yalnızca rakam girin.', 'err'); }
+      try { DB.setLabel(el.dataset.lbl, v); el.value = v == null ? '' : lblFmt(v); el.classList.toggle('has', v != null); lblSum(view, list); } catch (err) { H.toast(err.message, 'err'); } }, { signal: abort() });
+    view.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !e.target.dataset?.lbl) return; e.preventDefault(); const all = $$('[data-lbl]', view), i = all.indexOf(e.target); e.target.blur(); all[i + 1]?.focus(); all[i + 1]?.select(); }, { signal: abort(true) });
+    lblSum(view, list);
     let t; $('#oq').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { F.q = e.target.value; F.page = 0; re(); setTimeout(() => { const i = $('#oq'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }, 0); }, 250); };
     $$('[data-kind]', view).forEach((b) => (b.onclick = () => { F.kind = b.dataset.kind; F.page = 0; re(); }));
     if ($('#pp')) $('#pp').onclick = () => { F.page--; re(); scrollTo(0, 0); }; if ($('#pn')) $('#pn').onclick = () => { F.page++; re(); scrollTo(0, 0); };
@@ -223,6 +239,11 @@ const pages = {
   },
 };
 
+// Barkod etiket değeri: binlik ayraçlı sayı, para birimi yazılmaz
+const lblFmt = (v) => Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+function lblSum(view, list) { const el = $('#lblSum', view); if (!el) return; const withL = list.filter((x) => !x.r && x.k && D.labels[x.k] != null), tot = withL.reduce((t, x) => t + D.labels[x.k], 0), got = withL.reduce((t, x) => t + x.a, 0), n = list.filter((x) => !x.r).length;
+  el.innerHTML = withL.length ? `Barkod etiket girilen ${withL.length} / ${n} sipariş · etiket toplamı <b>${lblFmt(tot)}</b> · bu siparişlerde hesaba gelen ${money(got, 0)}${tot ? ` (etiketin ${pct((got / tot) * 100)} kadarı)` : ''}${DB.labelsPending() || DB.pendingCount() ? ' · <b>kaydediliyor</b>' : ''}` : 'Barkod etiket: her siparişin satırındaki kutuya rakamı yazın; Enter ile sıradaki satıra geçilir. Girilen değer herkeste görünür.'; }
+
 /* ---------- Durum ---------- */
 const F = { q: '', kind: '', page: 0, month: null, cat: null };
 let ac = null;
@@ -243,10 +264,11 @@ export function route(name) {
 }
 export async function init(host) {
   H = host; C.setShared(host.data);
-  if (!D.ready) await DB.init(host.user, { publish: host.publish, generatedAt: host.generatedAt, expenses: host.data?.expenses, settings: host.data?.settings });
-  DB.subscribe(() => { if (document.documentElement.dataset.app === 'y' && !document.querySelector('#drawer.open')) route(Y.page); else Y.dirty = true; });
+  if (!D.ready) await DB.init(host.user, { publish: host.publish, generatedAt: host.generatedAt, expenses: host.data?.expenses, settings: host.data?.settings, labels: host.data?.labels });
+  DB.subscribe(() => { const typing = document.activeElement?.matches?.('#view input:not([type=search]), #view textarea'); if (document.documentElement.dataset.app === 'y' && !document.querySelector('#drawer.open') && !typing) route(Y.page); else Y.dirty = true; }); // kutuya yazarken tablo yeniden çizilmez
+  document.addEventListener('focusout', () => setTimeout(() => { if (Y.dirty && document.documentElement.dataset.app === 'y' && !document.querySelector('#drawer.open') && !document.activeElement?.matches?.('#view input:not([type=search]), #view textarea')) { Y.dirty = false; route(Y.page); } }, 150));
   $('#moreBtnY').onclick = () => H.openLayer($('#moreY'));
 }
 // Yeni veri paketi yayınlandığında (başka kullanıcının kaydı, saatlik güncelleme) çağrılır
-export function refresh(data, generatedAt) { if (!H) return; H.data = data; C.setShared(data); if (DB.isShared()) DB.refreshShared({ generatedAt, expenses: data?.expenses, settings: data?.settings }); else if (document.documentElement.dataset.app === 'y') route(Y.page); }
+export function refresh(data, generatedAt) { if (!H) return; H.data = data; C.setShared(data); if (DB.isShared()) DB.refreshShared({ generatedAt, expenses: data?.expenses, settings: data?.settings, labels: data?.labels }); else if (document.documentElement.dataset.app === 'y') route(Y.page); }
 export const refreshIfDirty = () => { if (Y.dirty && document.documentElement.dataset.app === 'y') { Y.dirty = false; route(Y.page); } };

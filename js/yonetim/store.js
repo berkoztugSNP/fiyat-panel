@@ -12,7 +12,7 @@ const tx = async (stores, mode, fn) => { const db = await open(); return new Pro
 const reqP = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 // Bellek kopyası: hesaplamalar eşzamanlı ve tek kaynaktan yapılır
-export const D = { orders: [], ads: [], expenses: [], meta: {}, ready: false, user: '' };
+export const D = { orders: [], ads: [], expenses: [], meta: {}, labels: {}, ready: false, user: '' };
 const subs = new Set();
 export const subscribe = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 const emit = () => subs.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
@@ -33,6 +33,10 @@ function applyShared() {
     for (const it of ups) { const i = list.findIndex((x) => x.id === it.id), rec = { ...(i >= 0 ? list[i] : {}), ...it, _pending: true }; if (i >= 0) list[i] = rec; else list.push(rec); }
     if (o.t === 'expense.delete') { const i = list.findIndex((x) => x.id === o.id); if (i >= 0) list.splice(i, 1); }
   }
+  const labels = { ...(SH.labels ?? {}) };
+  for (const o of pend()) if (o.t === 'label.batch') for (const it of o.data.items) { if (it.v == null) delete labels[it.k]; else labels[it.k] = it.v; }
+  for (const [k, v] of Object.entries(lq)) { if (v == null) delete labels[k]; else labels[k] = v; }
+  D.labels = labels;
   D.expenses = list; D.meta = { ...D.meta, adBudget: budget };
 }
 async function submit(op) {
@@ -42,7 +46,13 @@ async function submit(op) {
   try { localStorage.setItem(PEND, JSON.stringify([...pend(), { ...full, at: new Date().toISOString() }])); } catch {}
   applyShared(); emit();
 }
-export function refreshShared({ generatedAt, expenses, settings }) { if (!SH) return; SH.gen = generatedAt; SH.expenses = expenses ?? []; SH.settings = settings ?? {}; applyShared(); emit(); }
+export function refreshShared({ generatedAt, expenses, settings, labels }) { if (!SH) return; SH.gen = generatedAt; SH.expenses = expenses ?? []; SH.settings = settings ?? {}; SH.labels = labels ?? {}; applyShared(); emit(); }
+// Barkod etiket: art arda girilen değerler birkaç saniye biriktirilip tek kayıt olarak gönderilir
+let lq = {}, lqT = null;
+export const labelsPending = () => Object.keys(lq).length;
+export async function flushLabels() { clearTimeout(lqT); lqT = null; const items = Object.entries(lq).map(([k, v]) => ({ k, v })); if (!items.length || !SH) return; const sent = lq; lq = {}; try { await submit({ t: 'label.batch', data: { items } }); } catch (e) { lq = { ...sent, ...lq }; applyShared(); emit(); throw e; } }
+export function setLabel(k, v) { if (!SH) throw new Error('Ortak kayıt altyapısı kurulu değil.'); lq[k] = v; D.labels = { ...D.labels }; if (v == null) delete D.labels[k]; else D.labels[k] = v; clearTimeout(lqT); lqT = setTimeout(() => flushLabels().catch(() => {}), 4000); }
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden && Object.keys(lq).length) flushLabels().catch(() => {}); });
 const slim = (e) => ({ id: e.id, category: e.category, month: e.month ?? e.date?.slice(0, 7), amount: e.amount ?? e.net ?? e.gross });
 
 export async function init(user, shared) {
@@ -52,7 +62,7 @@ export async function init(user, shared) {
   D.meta = Object.fromEntries((await reqP(db.transaction('meta').objectStore('meta').getAll())).map((m) => [m.k, m.v]));
   if (shared?.publish) {
     const local = D.expenses, localBudget = D.meta.adBudget;
-    SH = { publish: shared.publish, gen: shared.generatedAt, expenses: shared.expenses ?? [], settings: shared.settings ?? {} };
+    SH = { publish: shared.publish, gen: shared.generatedAt, expenses: shared.expenses ?? [], settings: shared.settings ?? {}, labels: shared.labels ?? {} };
     applyShared();
     // Daha önce yalnızca bu tarayıcıda tutulan giderler bir kez ortak kayda aktarılır (aynı kayıt numarasıyla; çoğalmaz)
     let moved = null; try { moved = localStorage.getItem('sp_yon_tasindi'); } catch {}
