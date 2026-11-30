@@ -50,7 +50,7 @@ const refreshBtn = () => `<button class="btn" data-refresh${H.publish ? '' : ' d
 function bindRefresh(view) {
   $$('[data-refresh]', view).forEach((b) => (b.onclick = async () => {
     b.disabled = true; b.textContent = 'Başlatılıyor…';
-    try { const { repo, token, branch } = H.publish; const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/gunluk-guncelleme.yml/dispatches`, { method: 'POST', headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json' }, body: JSON.stringify({ ref: branch }) }); if (!r.ok) throw new Error('HTTP ' + r.status); b.textContent = 'Başlatıldı'; H.toast('Veri çekme başlatıldı. Yaklaşık 7 dakika sonra sayfayı yenileyin.'); }
+    try { const { repo, token, branch } = H.publish; const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/reklam-guncelle.yml/dispatches`, { method: 'POST', headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json' }, body: JSON.stringify({ ref: branch }) }); if (!r.ok) throw new Error('HTTP ' + r.status); b.textContent = 'Başlatıldı'; H.toast('Veri çekme başlatıldı. Yaklaşık 1–2 dakika sonra sayfayı yenileyin.'); }
     catch (e) { b.disabled = false; b.textContent = 'Şimdi çek'; H.toast(`Başlatılamadı (${e.message}).`, 'err'); }
   }));
 }
@@ -206,7 +206,7 @@ const pages = {
 
   async ayarlar(view) {
     const log = await DB.auditLog(40), o = X.orders;
-    view.innerHTML = `<div class="card"><div class="card-head"><div><h2>Bağlantılar</h2><p class="muted small">Veriler her sabah 06:17'de kendiliğinden çekilir.</p></div>${refreshBtn()}</div>
+    view.innerHTML = `<div class="card"><div class="card-head"><div><h2>Bağlantılar</h2><p class="muted small">Veriler 08:23–23:23 arasında her saat kendiliğinden çekilir.</p></div>${refreshBtn()}</div>
         <div class="tbl-wrap"><table><thead><tr><th>Kaynak</th><th>Durum</th><th>Ayrıntı</th></tr></thead><tbody>${sources().map(([n, t, d]) => `<tr><td><b>${n}</b></td><td>${t}</td><td class="small">${d}</td></tr>`).join('')}</tbody></table></div>
         ${o?.rows ? `<p class="small muted" style="margin-top:var(--s3)">Sipariş tablosu: okunan ${o.used?.length > 1 ? o.used.length + ' sayfa: ' : 'sayfa '}${esc((o.used ?? []).join(', '))}${o.sheets?.length > (o.used?.length ?? 0) ? ` (dosyadaki diğer sayfalar: ${esc(o.sheets.filter((s) => !o.used.includes(s)).join(', '))})` : ''} · A sütunu müşteri, I sütunu hesaba gelen, J sütunu iade · tarih sütunu: ${o.dateCol ?? 'bulunamadı'}</p>` : ''}</div>
       <div class="grid g2">
