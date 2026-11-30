@@ -4,6 +4,7 @@ import { D } from './store.js';
 import * as C from './calc.js';
 import { initKur, kurNow } from './kur.js';
 import * as RP from './rapor.js';
+import { initHesap } from './hesap.js';
 import { money, pct, num, dTR, parseNum, X } from './calc.js';
 
 
@@ -281,7 +282,7 @@ export async function init(host) {
   DB.subscribe(() => { const typing = document.activeElement?.matches?.('#view input:not([type=search]), #view textarea'); if (document.documentElement.dataset.app === 'y' && !document.querySelector('#drawer.open') && !typing) route(Y.page); else Y.dirty = true; }); // kutuya yazarken tablo yeniden çizilmez
   document.addEventListener('focusout', () => setTimeout(() => { if (Y.dirty && document.documentElement.dataset.app === 'y' && !document.querySelector('#drawer.open') && !document.activeElement?.matches?.('#view input:not([type=search]), #view textarea')) { Y.dirty = false; route(Y.page); } }, 150));
   $('#moreBtnY').onclick = () => H.openLayer($('#moreY'));
-  initKur();
+  initKur(); initHesap();
 }
 // Yeni veri paketi yayınlandığında (başka kullanıcının kaydı, saatlik güncelleme) çağrılır
 export function refresh(data, generatedAt) { if (!H) return; H.data = data; C.setShared(data); if (DB.isShared()) DB.refreshShared({ generatedAt, expenses: data?.expenses, settings: data?.settings, labels: data?.labels }); else if (document.documentElement.dataset.app === 'y') route(Y.page); }
