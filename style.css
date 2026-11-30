@@ -770,3 +770,16 @@ td.kar{white-space:nowrap;line-height:1.25} .kar-v{display:inline-flex;flex-dire
 .calc-keys button:active{transform:scale(.9);filter:brightness(1.15)} .calc-keys .f{background:color-mix(in srgb,var(--text) 22%,var(--surface));font-size:18px} .calc-keys .o{background:var(--brand-deep);color:#fff;font-size:25px} .calc-keys .o.sel{background:#fff;color:var(--brand-deep);box-shadow:inset 0 0 0 1.5px var(--brand-deep)} .calc-keys .hit{animation:calcHit .22s var(--ease)}
 @keyframes calcHit{40%{transform:scale(.9);filter:brightness(1.2)}}
 @media (max-width:760px){.calc-btn{width:34px;height:34px}} @media (prefers-reduced-motion:reduce){.calc-pop,.calc-keys .hit{animation:none}}
+
+/* Kârlılık kuru seçici: canlı kur / benim kurum (iOS bölmeli denetim) */
+.kw{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px 10px 16px;margin-bottom:14px;border-radius:var(--r-xl);border:1px solid var(--hairline);background:var(--surface)}
+.kw-l{display:flex;flex-direction:column;gap:2px;margin-right:auto;min-width:0} .kw-l b{font-size:var(--fs-foot);font-weight:600} .kw-l small{font-size:12px;color:var(--text-2)}
+.kw-seg{position:relative;display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:11px;background:var(--neutral-soft);min-width:250px}
+.kw-seg::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:8px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.05);transition:transform .45s cubic-bezier(.32,1.25,.36,1)} .kw-seg[data-mode="manual"]::before{transform:translateX(100%)}
+.kw-seg button{position:relative;appearance:none;border:0;background:none;height:30px;padding:0 12px;border-radius:8px;font:500 13px/1 var(--font);color:var(--text-2);cursor:pointer;white-space:nowrap;transition:color .25s var(--ease),transform .12s var(--ease)} .kw-seg button[aria-pressed="true"]{color:var(--text);font-weight:600} .kw-seg button:active{transform:scale(.96)}
+.kw-in{display:grid;grid-template-columns:0fr;opacity:0;transition:grid-template-columns .45s cubic-bezier(.32,1.2,.36,1),opacity .25s var(--ease)} .kw[data-mode="manual"] .kw-in{grid-template-columns:1fr;opacity:1}
+.kw-in>div{overflow:hidden;display:flex;align-items:center;gap:6px;min-width:0} .kw-in label{font-size:12.5px;color:var(--text-2);white-space:nowrap;padding-left:2px}
+.kw-in input{width:104px;height:34px;border-radius:10px;border:1px solid var(--hairline);background:var(--surface);padding:0 10px;font:600 15px/1 var(--font);text-align:right;font-variant-numeric:tabular-nums;color:var(--text)} .kw-in input:focus{outline:2px solid var(--brand-deep);outline-offset:-1px}
+.kw-st{font-size:12px;color:var(--text-2);white-space:nowrap} .kw-st.ok{color:var(--pos)}
+@media (max-width:760px){.kw{padding:12px;gap:10px} .kw-l{flex-basis:100%} .kw-seg{flex:1;min-width:0} .kw[data-mode="manual"] .kw-in{flex-basis:100%} .kw-in input{flex:1}}
+@media (prefers-reduced-motion:reduce){.kw-seg::before,.kw-in{transition:none}}

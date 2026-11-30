@@ -1,5 +1,6 @@
 // Canlı dolar kuru: yalnızca Yönetim Paneli'nde, üst çubukta. Tarayıcıdan doğrudan okunur, 30 saniyede bir yenilenir.
 // Birincil kaynak serbest piyasa verisi (dakikada bir güncellenir); ulaşılamazsa günlük kur gösterilir ve bu açıkça belirtilir.
+import { D } from './store.js';
 const $ = (s, r = document) => r.querySelector(s);
 const f4 = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const f2 = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -43,6 +44,9 @@ async function tick() {
   if (!cur) setTimeout(tick, 5000); // ilk okuma başarısızsa 30 sn beklemeden yeniden dene
 }
 export const kurNow = () => cur?.sell ?? null;
+// Hesaplarda kullanılan kur: elle belirlenmişse o, değilse canlı kur
+export const kurManual = () => (D.meta?.usd?.mode === 'manual' && D.meta.usd.rate > 0 ? +D.meta.usd.rate : null);
+export const kurCalc = () => kurManual() ?? kurNow();
 // Kuru şimdi yeniden oku (PDF raporu için); okunamazsa en son bilinen kur döner
 export async function kurFresh() { const prev = cur; try { cur = await read(); err = ''; tried = true; paint(prev); if (cur.sell !== prev?.sell) document.dispatchEvent(new CustomEvent('kur')); } catch {} return cur; }
 export function initKur() {

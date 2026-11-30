@@ -26,9 +26,9 @@ const pend = () => { try { return JSON.parse(localStorage.getItem(PEND) ?? '[]')
 export const pendingCount = () => (SH ? pend().length : 0);
 export const isShared = () => !!SH;
 function applyShared() {
-  const list = (SH.expenses ?? []).map((x) => ({ ...x })); let budget = SH.settings?.adBudget ?? null;
+  const list = (SH.expenses ?? []).map((x) => ({ ...x })); let budget = SH.settings?.adBudget ?? null, usd = SH.settings?.usd ?? null;
   for (const o of pend()) {
-    if (o.t === 'setting.set') budget = o.data?.adBudget ?? null;
+    if (o.t === 'setting.set') { if (o.data?.usd) usd = { ...usd, ...o.data.usd }; if (!o.data?.usd || 'adBudget' in o.data) budget = o.data?.adBudget ?? null; }
     const ups = o.t === 'expense.upsert' ? [{ id: o.id, ...o.data }] : o.t === 'expense.batch' ? o.data.items : [];
     for (const it of ups) { const i = list.findIndex((x) => x.id === it.id), rec = { ...(i >= 0 ? list[i] : {}), ...it, _pending: true }; if (i >= 0) list[i] = rec; else list.push(rec); }
     if (o.t === 'expense.delete') { const i = list.findIndex((x) => x.id === o.id); if (i >= 0) list.splice(i, 1); }
@@ -37,7 +37,7 @@ function applyShared() {
   for (const o of pend()) if (o.t === 'label.batch') for (const it of o.data.items) { if (it.v == null) delete labels[it.k]; else labels[it.k] = it.v; }
   for (const [k, v] of Object.entries(lq)) { if (v == null) delete labels[k]; else labels[k] = v; }
   D.labels = labels;
-  D.expenses = list; D.meta = { ...D.meta, adBudget: budget };
+  D.expenses = list; D.meta = { ...D.meta, adBudget: budget, usd };
 }
 async function submit(op) {
   const full = { id: 'x', ...op, by: D.user }, { repo, token, branch } = SH.publish;
@@ -99,6 +99,8 @@ export async function del(store, id, note) {
   await tx([store, 'audit'], 'readwrite', (t) => { t.objectStore(store).delete(id); t.objectStore('audit').add({ at: new Date().toISOString(), by: D.user, store, id, changed: ['(silindi)'], note: note ?? null }); });
   D[store] = D[store].filter((x) => x.id !== id); emit();
 }
+// Kârlılık ve raporlarda kullanılacak dolar kuru: canlı ya da elle belirlenen (herkes için ortak)
+export async function setUsd(mode, rate) { const usd = { mode: mode === 'manual' && rate > 0 ? 'manual' : 'live', rate: rate > 0 ? rate : D.meta.usd?.rate ?? null }; if (SH) return submit({ t: 'setting.set', data: { usd } }); return setMeta('usd', usd); }
 export async function setMeta(k, v) {
   if (SH && k === 'adBudget') return submit({ t: 'setting.set', data: { adBudget: v } }); await tx(['meta', 'audit'], 'readwrite', (t) => { t.objectStore('meta').put({ k, v }); t.objectStore('audit').add({ at: new Date().toISOString(), by: D.user, store: 'meta', id: k, changed: [k], note: null }); }); D.meta[k] = v; emit(); }
 export async function auditLog(limit = 200) { const db = await open(); const all = await reqP(db.transaction('audit').objectStore('audit').getAll()); return all.slice(-limit).reverse(); }

@@ -4,7 +4,8 @@
 import { D } from './store.js';
 import * as C from './calc.js';
 import { money, pct, dTR, X } from './calc.js';
-import { kurNow, kurFresh } from './kur.js';
+import { kurCalc, kurManual, kurFresh } from './kur.js';
+import { kurWidget, bindKurWidget } from './kurw.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -49,13 +50,14 @@ const warnings = (R) => [
 const adLines = (R) => [['Google Ads', R.ads.googleLinked ? R.ads.google : null], ...(R.ads.metaRows.length ? R.ads.metaRows.map((x) => [x.label, x.total]) : [['Meta Ads', null]])];
 
 export function render(view, { H, F, rerender, signal, ic }) {
-  const list = months(), ym = (F.rMonth = list.includes(F.rMonth) ? F.rMonth : list[0]), rate = kurNow(), R = monthReport(ym, rate), P = R.prod, W = warnings(R), col = (v) => `var(--${v < 0 ? 'neg' : 'pos'})`;
+  const list = months(), ym = (F.rMonth = list.includes(F.rMonth) ? F.rMonth : list[0]), rate = kurCalc(), R = monthReport(ym, rate), P = R.prod, W = warnings(R), col = (v) => `var(--${v < 0 ? 'neg' : 'pos'})`;
   const kv = (l, v) => `<div><span>${l}</span><b class="num">${v}</b></div>`;
   // Hesap adımı: işaret, başlık, tutar; ayrıntısı varsa tıklayınca açılır
   const step = (op, label, value, sub, detail, cls = '') => { const head = `<i class="op" aria-hidden="true">${op}</i><div class="st-l"><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div><b class="num">${value}</b>`;
     return detail ? `<details class="st ${cls}"><summary>${head}${ic('i-chev')}</summary><div class="st-d">${detail}</div></details>` : `<div class="st ${cls}"><div class="st-h">${head}</div></div>`; };
   view.innerHTML = `<div class="rp-top"><div><h2>${C.monthTR(ym)}</h2><span class="small muted num">${dTR(R.r.from)} – ${dTR(R.r.to)}${R.open ? ' · ay devam ediyor' : ''}</span></div>
       <div class="rp-act"><select id="rpMonth" aria-label="Rapor ayı">${list.map((k) => `<option value="${k}"${k === ym ? ' selected' : ''}>${C.monthTR(k)}</option>`).join('')}</select><button class="btn primary" id="rpPdf">${ic('i-doc')}<span>PDF indir</span></button></div></div>
+    ${kurWidget()}
     <div class="rp-kpis">
       <div><span>Hesaba gelen</span><b class="num">${money(R.income, 0)}</b><small>${R.orderCount} sipariş</small></div>
       <div><span>Hesaba gelen − ürün maliyeti</span><b class="num">${sign(R.afterCost)}</b><small>reklam ve giderler öncesi</small></div>
@@ -65,7 +67,7 @@ export function render(view, { H, F, rerender, signal, ic }) {
     <div class="card rp-st"><h3>Hesap özeti</h3>
       ${step('', 'Hesaba gelen', money(R.income), `${R.orderCount} sipariş${R.returnCount ? ` · ${R.returnCount} iade hariç` : ''}`)}
       ${step('−', 'Ürün maliyeti', P.cost == null ? '—' : money(P.cost), P.count ? `${P.count} ürün · ${bk(P.barkod)} ÷ 3 × ${rate ? kurFmt(rate) : '—'}` : 'barkod etiket girilmemiş',
-        `<div class="st-kv">${kv('Barkod etiketi girilen ürün', `${P.count} adet`)}${kv('Toplam barkod', bk(P.barkod))}${kv('Toplam barkod ÷ 3', n0(P.third, 2) + ' $')}${kv('Dolar kuru (şu an)', rate ? kurFmt(rate) + ' ₺' : 'alınamadı')}${kv('Ürün maliyeti', P.cost == null ? '—' : money(P.cost))}</div>`)}
+        `<div class="st-kv">${kv('Barkod etiketi girilen ürün', `${P.count} adet`)}${kv('Toplam barkod', bk(P.barkod))}${kv('Toplam barkod ÷ 3', n0(P.third, 2) + ' $')}${kv(kurManual() ? 'Dolar kuru (elle belirlenen)' : 'Dolar kuru (canlı)', rate ? kurFmt(rate) + ' ₺' : 'alınamadı')}${kv('Ürün maliyeti', P.cost == null ? '—' : money(P.cost))}</div>`)}
       ${step('=', 'Hesaba gelen − ürün maliyeti', sign(R.afterCost), 'reklam ve giderler öncesi kalan', '', 'sub')}
       ${step('−', 'Reklam', money(R.ads.total), adLines(R).map(([l, v]) => `${esc(l)}${v == null ? ' bağlı değil' : ''}`).join(' · '), `<div class="st-kv">${adLines(R).map(([l, v]) => kv(esc(l), v == null ? '<span class="muted">bağlı değil</span>' : money(v))).join('')}</div>`)}
       ${step('−', 'Giderler', money(R.expTotal), R.exps.length ? `${R.exps.length} kalem` : 'bu ay için gider girilmemiş', R.exps.length ? `<div class="st-kv">${R.exps.map((e) => kv(esc(e.category), money(e.total))).join('')}</div>` : '')}
@@ -79,10 +81,10 @@ export function render(view, { H, F, rerender, signal, ic }) {
   view.querySelectorAll('[data-rpm]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); F.rMonth = a.dataset.rpm; rerender(); scrollTo(0, 0); }));
   // Açık ayrıntılar yeniden çizimde (kur değişimi, yeni veri) kapanmasın
   const dets = [...view.querySelectorAll('details')]; dets.forEach((d, n) => { d.open = !!F.rOpen?.[n]; d.addEventListener('toggle', () => { (F.rOpen ??= {})[n] = d.open; }); });
-  document.addEventListener('kur', () => { if (!document.activeElement?.matches?.('#rpMonth')) rerender(); }, { signal });
+  document.addEventListener('kur', () => { if (!document.activeElement?.matches?.('#rpMonth, #kwRate')) rerender(); }, { signal }); bindKurWidget(view, signal);
   const btn = $('#rpPdf', view);
   btn.onclick = async () => { const t = btn.innerHTML; btn.disabled = true; btn.querySelector('span').textContent = 'Kur alınıyor…';
-    try { const fx = await kurFresh(); if (!fx) throw new Error('Dolar kuru alınamadı; bağlantınızı kontrol edip yeniden deneyin.'); btn.querySelector('span').textContent = 'PDF hazırlanıyor…'; await pdf(monthReport(ym, fx.sell), fx, H.user); H.toast('Rapor indirildi.'); }
+    try { const man = kurManual(), fx = man ? { sell: man, at: D.meta.usd?.at ?? Date.now(), manual: true, live: true } : await kurFresh(); if (!fx) throw new Error('Dolar kuru alınamadı; bağlantınızı kontrol edip yeniden deneyin.'); btn.querySelector('span').textContent = 'PDF hazırlanıyor…'; await pdf(monthReport(ym, fx.sell), fx, H.user); H.toast('Rapor indirildi.'); }
     catch (err) { H.toast(err.message || 'PDF oluşturulamadı.', 'err'); } finally { btn.disabled = false; btn.innerHTML = t; } };
 }
 
@@ -106,7 +108,7 @@ export async function buildDoc(R, fx, user, logo) {
     ...(W.length ? [{ table: { widths: ['*'], body: [[{ stack: W.map((t) => ({ text: '• ' + t, margin: [0, 1, 0, 1] })), fontSize: 7.5, color: '#7a4b00', fillColor: '#fff6e5' }]] }, layout: pad(6, 12), margin: [0, 10, 0, 0] }] : []),
     h('1', 'Ürün kârlılığı', 'reklam ve giderlerden bağımsız; yalnızca ürün maliyeti düşülür'),
     rows([row('Barkod etiketi girilen ürün', `${P.count} adet`), row('Toplam barkod', bk(P.barkod)), row('Toplam barkod ÷ 3', `${bk(P.barkod)} ÷ 3 = ${n0(P.third, 2)} USD`),
-      row('Dolar kuru', `1 USD = ${kurFmt(fx.sell)} TL`, `PDF indirilirken alındı: ${fmtAt(fx.at)}${fx.live ? '' : ' · günlük kur'}`),
+      row('Dolar kuru', `1 USD = ${kurFmt(fx.sell)} TL`, fx.manual ? 'elle belirlenen kur' : `canlı kur · PDF indirilirken alındı: ${fmtAt(fx.at)}${fx.live ? '' : ' · günlük kur'}`),
       row('Ürün maliyeti', tl(P.cost), `${n0(P.third, 2)} USD × ${kurFmt(fx.sell)}`, { bold: true }), row('Bu ürünlerde hesaba gelen', tl(P.income))]),
     band('ÜRÜN KÂRI', P.pct == null ? '' : `maliyetin üzerine ${pc(P.pct)} kâr`, sgn(P.profit ?? 0), INK),
     h('2', 'Giderler', `reklam harcamaları ve ${month} giderleri`),
