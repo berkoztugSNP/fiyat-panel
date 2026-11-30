@@ -22,7 +22,7 @@ export function monthReport(ym, rate) {
   const byCat = {}; for (const e of D.expenses) if (C.expMonth(e) === ym) { const k = e.category || 'Diğer giderler'; byCat[k] = (byCat[k] ?? 0) + C.expAmount(e); }
   const exps = Object.entries(byCat).map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total), expTotal = sum(exps, (e) => e.total);
   const lab = live.filter((x) => x.k && D.labels[x.k] > 0), barkod = sum(lab, (x) => D.labels[x.k]), third = barkod / 3, cost = rate ? third * rate : null, labIncome = sum(lab, (x) => x.a);
-  const income = sum(live, (x) => x.a), total = ads.total + expTotal + (cost ?? 0), profit = income - total;
+  const income = sum(o.rows, (x) => x.a), total = ads.total + expTotal + (cost ?? 0), profit = income - total;
   return { ym, r, open: r.to > today, dated: o.dated, orderCount: live.length, returnCount: ret.length, income,
     ads: { google: ads.google, meta: ads.meta, metaRows, total: ads.total, metaLinked: metaRows.length > 0, googleLinked: ads.series.some((s) => s.platform === 'Google Ads') }, exps, expTotal,
     // Ürün kârlılığı: reklam ve giderler hariç; yalnızca etiketi girilen siparişler
@@ -65,7 +65,7 @@ export function render(view, { H, F, rerender, signal, ic }) {
     </div>
     ${W.length ? `<details class="rp-warn"><summary>${ic('i-alert')}<span>${W.length} konu bu rakamları etkiliyor</span>${ic('i-chev')}</summary><ul>${W.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}
     <div class="card rp-st"><h3>Hesap özeti</h3>
-      ${step('', 'Hesaba gelen', money(R.income), `${R.orderCount} sipariş${R.returnCount ? ` · ${R.returnCount} iade hariç` : ''}`)}
+      ${step('', 'Hesaba gelen', money(R.income), `${R.orderCount} sipariş${R.returnCount ? ` · ${R.returnCount} iade dahil` : ''}`)}
       ${step('−', 'Ürün maliyeti', P.cost == null ? '—' : money(P.cost), P.count ? `${P.count} ürün · ${bk(P.barkod)} ÷ 3 × ${rate ? kurFmt(rate) : '—'}` : 'barkod etiket girilmemiş',
         `<div class="st-kv">${kv('Barkod etiketi girilen ürün', `${P.count} adet`)}${kv('Toplam barkod', bk(P.barkod))}${kv('Toplam barkod ÷ 3', n0(P.third, 2) + ' $')}${kv(kurManual() ? 'Dolar kuru (elle belirlenen)' : 'Dolar kuru (canlı)', rate ? kurFmt(rate) + ' ₺' : 'alınamadı')}${kv('Ürün maliyeti', P.cost == null ? '—' : money(P.cost))}</div>`)}
       ${step('=', 'Hesaba gelen − ürün maliyeti', sign(R.afterCost), 'reklam ve giderler öncesi kalan', '', 'sub')}
@@ -104,7 +104,7 @@ export async function buildDoc(R, fx, user, logo) {
   const band = (l, sub, v, fill) => ({ table: { widths: ['*', 'auto'], body: [[{ text: [{ text: l, bold: true, fontSize: 10 }, ...(sub ? [{ text: '   ' + sub, fontSize: 8 }] : [])], color: '#fff', fillColor: fill, margin: [0, 2, 0, 0] }, { text: v, bold: true, fontSize: 13, color: '#fff', fillColor: fill, alignment: 'right', noWrap: true }]] }, layout: pad(8, 12), margin: [0, 6, 0, 0] });
   const W = warnings(R);
   const content = [
-    { columns: [tile('Gelir · hesaba gelen', tl(R.income), `${R.orderCount} sipariş${R.returnCount ? ` · ${R.returnCount} iade hariç` : ''}`), tile('Hesaba gelen − ürün maliyeti', sgn(R.afterCost), 'reklam ve giderler öncesi'), tile('Net ' + (R.profit < 0 ? 'zarar' : 'kâr'), sgn(R.profit), 'tüm giderler düşüldükten sonra', tone(R.profit), R.profit < 0 ? '#fbeceb' : '#e9f5ee')], columnGap: 8 },
+    { columns: [tile('Gelir · hesaba gelen', tl(R.income), `${R.orderCount} sipariş${R.returnCount ? ` · ${R.returnCount} iade dahil` : ''}`), tile('Hesaba gelen − ürün maliyeti', sgn(R.afterCost), 'reklam ve giderler öncesi'), tile('Net ' + (R.profit < 0 ? 'zarar' : 'kâr'), sgn(R.profit), 'tüm giderler düşüldükten sonra', tone(R.profit), R.profit < 0 ? '#fbeceb' : '#e9f5ee')], columnGap: 8 },
     ...(W.length ? [{ table: { widths: ['*'], body: [[{ stack: W.map((t) => ({ text: '• ' + t, margin: [0, 1, 0, 1] })), fontSize: 7.5, color: '#7a4b00', fillColor: '#fff6e5' }]] }, layout: pad(6, 12), margin: [0, 10, 0, 0] }] : []),
     h('1', 'Ürün kârlılığı', 'reklam ve giderlerden bağımsız; yalnızca ürün maliyeti düşülür'),
     rows([row('Barkod etiketi girilen ürün', `${P.count} adet`), row('Toplam barkod', bk(P.barkod)), row('Toplam barkod ÷ 3', `${bk(P.barkod)} ÷ 3 = ${n0(P.third, 2)} USD`),
@@ -116,7 +116,7 @@ export async function buildDoc(R, fx, user, logo) {
     { unbreakable: true, stack: [h('3', 'Sonuç', month),
       rows([row('Gelir · hesaba gelen toplam', tl(R.income)), row('Ürün maliyeti', '− ' + tl(P.cost ?? 0), '', { color: MUTE }), row('Hesaba gelen − ürün maliyeti', sgn(R.afterCost), 'reklam ve giderler öncesi kalan', { bold: true }), row('Reklam', '− ' + tl(R.ads.total), '', { color: MUTE }), row('Giderler', '− ' + tl(R.expTotal), '', { color: MUTE })]),
       band('NET ' + (R.profit < 0 ? 'ZARAR' : 'KÂR'), R.margin == null ? '' : `gelirin ${pc(R.margin)} kadarı`, sgn(R.profit), tone(R.profit))] },
-    { text: 'Gelir, sipariş tablosundaki "hesaba gelen" tutarların toplamıdır (iadeler hariç). Ürün maliyeti = toplam barkod ÷ 3 × dolar kuru. Ürün kârı yalnızca barkod etiketi girilen siparişler üzerinden hesaplanır. Net kâr = hesaba gelen − ürün maliyeti − reklam − giderler. Reklam harcaması tıklama maliyetidir; fatura tutarından farklı olabilir.', fontSize: 7, color: MUTE, margin: [0, 9, 0, 0], lineHeight: 1.2 },
+    { text: 'Gelir, sipariş tablosundaki "hesaba gelen" tutarların toplamıdır (iade satırlarının tutarı dahil). Ürün maliyeti = toplam barkod ÷ 3 × dolar kuru. Ürün kârı yalnızca barkod etiketi girilen siparişler üzerinden hesaplanır. Net kâr = hesaba gelen − ürün maliyeti − reklam − giderler. Reklam harcaması tıklama maliyetidir; fatura tutarından farklı olabilir.', fontSize: 7, color: MUTE, margin: [0, 9, 0, 0], lineHeight: 1.2 },
   ];
   return { pageSize: 'A4', pageMargins: [40, 98, 40, 40],
     header: { margin: [40, 28, 40, 0], stack: [{ columns: [{ stack: [{ text: month, fontSize: 22, bold: true, color: INK }, { text: `Aylık Gelir · Gider Raporu   ·   ${dTR(R.r.from)} – ${dTR(R.r.to)}`, fontSize: 9, color: MUTE, margin: [0, 3, 0, 0] }] }, { image: logo, width: 96, alignment: 'right', margin: [0, 6, 0, 0] }] }, { canvas: [{ type: 'line', x1: 0, y1: 10, x2: 515, y2: 10, lineWidth: 0.8, lineColor: HAIR }] }] },

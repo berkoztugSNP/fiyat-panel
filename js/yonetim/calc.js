@@ -102,7 +102,7 @@ export function expensesIn(r) {
 }
 export function summarize(r) {
   const o = ordersIn(r), live = o.rows.filter((x) => !x.r), ret = o.rows.filter((x) => x.r), ads = adsIn(r), exp = expensesIn(r);
-  const S = { dated: o.dated, undated: o.undated, orderCount: live.length, income: sum(live, (x) => x.a), returnCount: ret.length, returnSum: sum(ret, (x) => Math.abs(x.a)), ads, exp };
+  const S = { dated: o.dated, undated: o.undated, orderCount: live.length, income: sum(o.rows, (x) => x.a), returnCount: ret.length, returnSum: sum(ret, (x) => Math.abs(x.a)), ads, exp };
   S.avg = live.length ? S.income / live.length : null;
   S.left = S.income - ads.total - exp.total;                      // hesaba gelen − reklam − gider (ürün maliyeti dahil değildir)
   S.adShare = S.income ? (ads.total / S.income) * 100 : null;
@@ -112,6 +112,6 @@ export function summarize(r) {
 export function dailySeries(r) {
   const days = daysIn(r), idx = Object.fromEntries(days.map((d, i) => [d, i])), z = () => days.map(() => 0);
   const out = { days, income: z(), ads: adSeries().map((s) => ({ ...s, data: days.map((d) => s.days[d] ?? 0) })) };
-  for (const o of X.orders?.rows ?? []) { const i = idx[o.d]; if (i != null && !o.r) out.income[i] += o.a; }
+  for (const o of X.orders?.rows ?? []) { const i = idx[o.d]; if (i != null) out.income[i] += o.a; }
   return out;
 }
