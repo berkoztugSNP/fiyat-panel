@@ -187,10 +187,10 @@ const pages = {
         <div><div class="h-l">Fark</div><div class="h-v">${prev.length && list.length ? (total - prevTotal > 0 ? '+' : '') + money(total - prevTotal, 0) : '—'}</div><div class="h-s">Önceki aya göre</div></div>
       </div>
       <div class="grid g2 g21">
-        ${list.length ? `<div class="tbl-wrap"><table><thead><tr><th>Gider</th><th class="r">Tutar</th><th></th></tr></thead><tbody>${list.map((e) => `<tr><td><b>${esc(e.category)}</b></td><td class="r"><input class="cell-in has" inputmode="decimal" data-amt="${esc(e.id)}" value="${C.expAmount(e).toLocaleString('tr-TR')}" aria-label="${esc(e.category)} tutarı"></td><td class="r"><button class="icon-btn" data-del="${esc(e.id)}" aria-label="${esc(e.category)} giderini sil">${ic('i-x')}</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="card empty"><b>${esc(C.monthTR(ym))} için gider yok</b>Yukarıdan gideri seçin, tutarı yazın ve ekleyin.</div>`}
+        ${list.length ? `<div class="tbl-wrap"><table><thead><tr><th>Gider</th><th class="r">Tutar</th><th></th></tr></thead><tbody>${list.map((e) => `<tr><td><b>${esc(e.category)}</b>${e._pending ? ' <span class="tag acc">Yayınlanıyor</span>' : e.updatedBy ? ` <span class="small muted">· ${esc(e.updatedBy)}</span>` : ''}</td><td class="r"><input class="cell-in has" inputmode="decimal" data-amt="${esc(e.id)}" value="${C.expAmount(e).toLocaleString('tr-TR')}" aria-label="${esc(e.category)} tutarı"></td><td class="r"><button class="icon-btn" data-del="${esc(e.id)}" aria-label="${esc(e.category)} giderini sil">${ic('i-x')}</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="card empty"><b>${esc(C.monthTR(ym))} için gider yok</b>Yukarıdan gideri seçin, tutarı yazın ve ekleyin.</div>`}
         <div class="mgroup"><h3>Aylara göre</h3><div class="dist" style="padding-bottom:12px">${months.map((k) => `<div class="dist-row"><a href="#" data-m="${k}">${esc(C.monthTR(k))}</a><b>${money(mt(k), 0)}</b><div class="meter"><i class="acc" style="width:${(mt(k) / mx) * 100}%"></i></div></div>`).join('') || '<span class="small muted">Henüz gider yok.</span>'}</div></div>
       </div>
-      <div class="note">Giderler şu an yalnızca bu tarayıcıda saklanır; başka cihazda görünmez. Ayarlar'dan yedek alabilirsiniz.</div>`;
+      ${DB.isShared() ? `<div class="note">Giderler ortaktır: yetkili tüm kullanıcılar aynı kayıtları görür ve düzenleyebilir.${D.migrating ? ` Bu tarayıcıdaki ${D.migrating} gider ortak kayda aktarılıyor…` : D.migrated ? ` Bu tarayıcıdaki ${D.migrated} gider ortak kayda aktarıldı.` : ''}${D.migrateError ? ` <b>Aktarım başarısız:</b> ${esc(D.migrateError)}` : ''}${DB.pendingCount() ? ` <b>${DB.pendingCount()} değişiklik yayınlanıyor</b>; diğer kullanıcılar bir iki dakika içinde görür.` : ''}</div>` : '<div class="note warn">Ortak kayıt altyapısı kurulu değil; giderler yalnızca bu tarayıcıda saklanıyor.</div>'}`;
     const re = () => route('giderler');
     $('#gMonth').onchange = (e) => { if (e.target.value) { F.month = e.target.value; re(); } };
     $$('[data-m]', view).forEach((a) => (a.onclick = (e) => { e.preventDefault(); F.month = a.dataset.m; re(); }));
@@ -211,7 +211,7 @@ const pages = {
         ${o?.rows ? `<p class="small muted" style="margin-top:var(--s3)">Sipariş tablosu: okunan ${o.used?.length > 1 ? o.used.length + ' sayfa: ' : 'sayfa '}${esc((o.used ?? []).join(', '))}${o.sheets?.length > (o.used?.length ?? 0) ? ` (dosyadaki diğer sayfalar: ${esc(o.sheets.filter((s) => !o.used.includes(s)).join(', '))})` : ''} · A sütunu müşteri, I sütunu hesaba gelen, J sütunu iade · tarih sütunu: ${o.dateCol ?? 'bulunamadı'}</p>` : ''}</div>
       <div class="grid g2">
         <div class="card"><h2>Reklam bütçesi</h2><div class="form" style="margin-top:var(--s4)"><div class="field"><label for="sBud">Aylık reklam bütçesi (₺)</label><input id="sBud" inputmode="decimal" value="${D.meta.adBudget ? (+D.meta.adBudget).toLocaleString('tr-TR') : ''}" placeholder="Tanımlı değil"></div><div class="full"><button class="btn primary" id="sSave">Bütçeyi kaydet</button></div></div></div>
-        <div class="card"><h2>Gider yedeği</h2><p class="muted small" style="margin-top:4px">${num(D.expenses.length)} gider kaydı bu tarayıcıda</p>
+        <div class="card"><h2>Gider yedeği</h2><p class="muted small" style="margin-top:4px">${num(D.expenses.length)} gider kaydı${DB.isShared() ? ' · ortak' : ' bu tarayıcıda'}</p>
           <div class="bar" style="margin-top:var(--s4)"><button class="btn primary" id="bkOut">Yedek indir</button><label class="btn" for="bkIn">Yedekten geri yükle</label><input id="bkIn" type="file" accept="application/json,.json" hidden></div></div>
       </div>
       <div class="card"><div class="card-head"><div><h2>Kayıt geçmişi</h2><p class="muted small">Bu tarayıcıda yapılan son 40 değişiklik</p></div></div>
@@ -243,7 +243,7 @@ export function route(name) {
 }
 export async function init(host) {
   H = host; C.setShared(host.data);
-  if (!D.ready) await DB.init(host.user);
+  if (!D.ready) await DB.init(host.user, { publish: host.publish, generatedAt: host.generatedAt, expenses: host.data?.expenses, settings: host.data?.settings });
   DB.subscribe(() => { if (document.documentElement.dataset.app === 'y' && !document.querySelector('#drawer.open')) route(Y.page); else Y.dirty = true; });
   $('#moreBtnY').onclick = () => H.openLayer($('#moreY'));
 }

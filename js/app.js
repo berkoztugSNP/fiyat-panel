@@ -109,7 +109,7 @@ async function start(s) {
   $('#alertBtn').onclick = openAlerts; alertBadge();
   bindLogoHold();
   // Yönetim Paneli: aynı kabuğu kullanır, verisi ayrı tutulur
-  await YON.init({ user: s.user, data: S.data.yonetim, publish: S.data.publish, toast, openLayer, cssv, openDrawer, closeDrawer, chart, resetCharts: () => { S.charts.forEach((c) => c.destroy()); S.charts = []; themeCharts(); }, afterImport: () => YON.route(location.hash.replace(/^#\/y\/?/, '')) });
+  await YON.init({ user: s.user, data: S.data.yonetim, publish: S.data.publish, generatedAt: S.data.generatedAt, toast, openLayer, cssv, openDrawer, closeDrawer, chart, resetCharts: () => { S.charts.forEach((c) => c.destroy()); S.charts = []; themeCharts(); }, afterImport: () => YON.route(location.hash.replace(/^#\/y\/?/, '')) });
   if (can('m')) await MH.init({ user: s.user, config: S.data.mh, toast, openDrawer, closeDrawer });
   if (can('p')) PZ.init({ user: s.user, data: S.data.pazar, generatedAt: S.data.generatedAt, publish: S.data.publish, toast, openDrawer, closeDrawer, chart, cssv, resetCharts: () => { S.charts.forEach((c) => c.destroy()); S.charts = []; themeCharts(); } });
   S.ready = true; // bölümler hazır olmadan (ör. açılış sırasında adres değişirse) sayfa çizilmez

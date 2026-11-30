@@ -18,15 +18,54 @@ export const subscribe = (fn) => { subs.add(fn); return () => subs.delete(fn); }
 const emit = () => subs.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
 export const uid = (p = '') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-export async function init(user) {
+/* ---------- Ortak kayıt: giderler ve reklam bütçesi tüm kullanıcılar için aynıdır ----------
+   Değişiklik bir iş akışıyla depoya yazılır ve 1–2 dakikada herkese yayılır; o zamana kadar bu tarayıcıda "bekleyen" olarak görünür. */
+let SH = null; // { publish, gen, expenses, settings }
+const PEND = 'sp_yon_pend';
+const pend = () => { try { return JSON.parse(localStorage.getItem(PEND) ?? '[]').filter((o) => !SH?.gen || o.at > SH.gen); } catch { return []; } };
+export const pendingCount = () => (SH ? pend().length : 0);
+export const isShared = () => !!SH;
+function applyShared() {
+  const list = (SH.expenses ?? []).map((x) => ({ ...x })); let budget = SH.settings?.adBudget ?? null;
+  for (const o of pend()) {
+    if (o.t === 'setting.set') budget = o.data?.adBudget ?? null;
+    const ups = o.t === 'expense.upsert' ? [{ id: o.id, ...o.data }] : o.t === 'expense.batch' ? o.data.items : [];
+    for (const it of ups) { const i = list.findIndex((x) => x.id === it.id), rec = { ...(i >= 0 ? list[i] : {}), ...it, _pending: true }; if (i >= 0) list[i] = rec; else list.push(rec); }
+    if (o.t === 'expense.delete') { const i = list.findIndex((x) => x.id === o.id); if (i >= 0) list.splice(i, 1); }
+  }
+  D.expenses = list; D.meta = { ...D.meta, adBudget: budget };
+}
+async function submit(op) {
+  const full = { id: 'x', ...op, by: D.user }, { repo, token, branch } = SH.publish;
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/pazar-kayit.yml/dispatches`, { method: 'POST', headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json' }, body: JSON.stringify({ ref: branch, inputs: { islem: JSON.stringify(full) } }) });
+  if (!r.ok) throw new Error('Kaydedilemedi (HTTP ' + r.status + '). Bağlantınızı kontrol edip yeniden deneyin.');
+  try { localStorage.setItem(PEND, JSON.stringify([...pend(), { ...full, at: new Date().toISOString() }])); } catch {}
+  applyShared(); emit();
+}
+const slim = (e) => ({ id: e.id, category: e.category, month: e.month ?? e.date?.slice(0, 7), amount: e.amount ?? e.net ?? e.gross });
+
+export async function init(user, shared) {
   D.user = user;
   const db = await open();
   for (const s of ['orders', 'ads', 'expenses']) D[s] = await reqP(db.transaction(s).objectStore(s).getAll());
   D.meta = Object.fromEntries((await reqP(db.transaction('meta').objectStore('meta').getAll())).map((m) => [m.k, m.v]));
+  if (shared?.publish) {
+    const local = D.expenses, localBudget = D.meta.adBudget;
+    SH = { publish: shared.publish, gen: shared.generatedAt, expenses: shared.expenses ?? [], settings: shared.settings ?? {} };
+    applyShared();
+    // Daha önce yalnızca bu tarayıcıda tutulan giderler bir kez ortak kayda aktarılır (aynı kayıt numarasıyla; çoğalmaz)
+    let moved = null; try { moved = localStorage.getItem('sp_yon_tasindi'); } catch {}
+    const todo = local.map(slim).filter((e) => e.id && e.category && e.month && e.amount > 0 && !D.expenses.some((x) => x.id === e.id));
+    if (!moved && (todo.length || (localBudget && SH.settings.adBudget == null))) {
+      D.migrating = todo.length;
+      (async () => { try { if (todo.length) await submit({ t: 'expense.batch', data: { items: todo } }); if (localBudget && SH.settings.adBudget == null) await submit({ t: 'setting.set', data: { adBudget: +localBudget } }); localStorage.setItem('sp_yon_tasindi', new Date().toISOString()); D.migrated = todo.length; } catch (e) { D.migrateError = e.message; } D.migrating = 0; emit(); })();
+    }
+  }
   D.ready = true;
 }
 // Kayıt ekle/güncelle. Değişen alanlar denetim kaydına yazılır (kim, ne zaman, ne).
 export async function put(store, obj, note) {
+  if (SH && store === 'expenses') { await submit({ t: 'expense.upsert', id: obj.id, data: slim(obj) }); return obj; }
   const list = D[store], i = list.findIndex((x) => x.id === obj.id), before = i >= 0 ? list[i] : null;
   const rec = { ...obj, updatedAt: new Date().toISOString(), updatedBy: D.user, createdAt: before?.createdAt ?? new Date().toISOString() };
   const changed = before ? Object.keys(rec).filter((k) => !['updatedAt', 'updatedBy'].includes(k) && JSON.stringify(before[k]) !== JSON.stringify(rec[k])) : ['(yeni kayıt)'];
@@ -36,6 +75,7 @@ export async function put(store, obj, note) {
   emit(); return rec;
 }
 export async function bulkPut(store, objs, note) {
+  if (SH && store === 'expenses') return submit({ t: 'expense.batch', data: { items: objs.map(slim) } });
   const now = new Date().toISOString(), map = new Map(D[store].map((x) => [x.id, x]));
   const recs = objs.map((o) => ({ ...o, updatedAt: now, updatedBy: D.user, createdAt: map.get(o.id)?.createdAt ?? now }));
   await tx([store, 'audit'], 'readwrite', (t) => { const os = t.objectStore(store); for (const r of recs) os.put(r); t.objectStore('audit').add({ at: now, by: D.user, store, id: null, changed: [`${recs.length} kayıt`], note: note ?? 'toplu işlem' }); });
@@ -43,15 +83,18 @@ export async function bulkPut(store, objs, note) {
   D[store] = [...map.values()]; emit();
 }
 export async function del(store, id, note) {
+  if (SH && store === 'expenses') return submit({ t: 'expense.delete', id });
   await tx([store, 'audit'], 'readwrite', (t) => { t.objectStore(store).delete(id); t.objectStore('audit').add({ at: new Date().toISOString(), by: D.user, store, id, changed: ['(silindi)'], note: note ?? null }); });
   D[store] = D[store].filter((x) => x.id !== id); emit();
 }
-export async function setMeta(k, v) { await tx(['meta', 'audit'], 'readwrite', (t) => { t.objectStore('meta').put({ k, v }); t.objectStore('audit').add({ at: new Date().toISOString(), by: D.user, store: 'meta', id: k, changed: [k], note: null }); }); D.meta[k] = v; emit(); }
+export async function setMeta(k, v) {
+  if (SH && k === 'adBudget') return submit({ t: 'setting.set', data: { adBudget: v } }); await tx(['meta', 'audit'], 'readwrite', (t) => { t.objectStore('meta').put({ k, v }); t.objectStore('audit').add({ at: new Date().toISOString(), by: D.user, store: 'meta', id: k, changed: [k], note: null }); }); D.meta[k] = v; emit(); }
 export async function auditLog(limit = 200) { const db = await open(); const all = await reqP(db.transaction('audit').objectStore('audit').getAll()); return all.slice(-limit).reverse(); }
 // Yedek: tüm veriyi tek JSON dosyasına alır / dosyadan geri yükler
 export async function exportAll() { return { app: 'sina-yonetim', version: VERSION, exportedAt: new Date().toISOString(), orders: D.orders, ads: D.ads, expenses: D.expenses, meta: D.meta }; }
 export async function importAll(json) {
   if (json?.app !== 'sina-yonetim') throw new Error('Bu dosya bir Yönetim Paneli yedeği değil.');
+  if (SH) return submit({ t: 'expense.batch', data: { items: (json.expenses ?? []).map(slim).filter((e) => e.id && e.category && e.month && e.amount > 0) } }); // ortak kipte yedekteki giderler ortak kayda eklenir
   await tx(['orders', 'ads', 'expenses', 'meta', 'audit'], 'readwrite', (t) => {
     for (const s of ['orders', 'ads', 'expenses']) { const os = t.objectStore(s); os.clear(); for (const r of json[s] ?? []) os.put(r); }
     const m = t.objectStore('meta'); m.clear(); for (const [k, v] of Object.entries(json.meta ?? {})) m.put({ k, v });
