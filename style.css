@@ -679,3 +679,16 @@ img.fadein{opacity:0;transition:opacity var(--d3) var(--ease)} img.fadein.ok{opa
 .pz-fh{font-size:var(--fs-foot);line-height:1.4;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 .pz-ad.g{cursor:default} .pz-ad.g:hover{transform:none;box-shadow:none} .pz-ad.g .pz-ad-b{align-items:flex-start}
 @media (max-width:760px){.pz-feedg{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- Açılır menü (masaüstü): macOS tarzı ---------- */
+.sel-menu{position:fixed;z-index:calc(var(--z-tip) + 5);box-sizing:border-box;max-width:min(420px,calc(100vw - 16px));overflow-y:auto;overscroll-behavior:contain;padding:5px;background:var(--material-strong);-webkit-backdrop-filter:saturate(180%) blur(28px);backdrop-filter:saturate(180%) blur(28px);border:1px solid var(--hairline);border-radius:14px;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 10px 34px rgba(0,0,0,.16),0 2px 8px rgba(0,0,0,.08);font:400 14px/1.25 var(--font);letter-spacing:-.008em;color:var(--text);transform-origin:top center;animation:selIn .16s cubic-bezier(.2,.9,.3,1.15);scrollbar-width:thin;-webkit-user-select:none;user-select:none}
+.sel-menu.up{transform-origin:bottom center} .sel-menu.out{opacity:0;transform:scale(.97);transition:opacity .12s ease,transform .12s ease;pointer-events:none}
+@keyframes selIn{from{opacity:0;transform:scale(.94) translateY(-4px)}to{opacity:1;transform:none}}
+.sel-opt{display:flex;align-items:center;gap:7px;min-height:30px;padding:5px 14px 5px 7px;border-radius:8px;cursor:default;white-space:nowrap}
+.sel-opt span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sel-opt .ck{flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.sel-opt.on{font-weight:600} .sel-opt.on .ck{opacity:1}
+.sel-opt.hi{background:var(--ink);color:var(--on-ink)}
+.sel-opt[data-dis]{color:var(--text-3)}
+select.sel-open{box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 55%,transparent)}
+@media (prefers-reduced-motion:reduce){.sel-menu{animation:none}}

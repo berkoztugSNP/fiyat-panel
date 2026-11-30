@@ -150,7 +150,44 @@ function initPalette({ pages, searchProducts, openProduct }) {
 
 /* ---------- Kurulum ---------- */
 let inited = false;
+/* ---------- Açılır menü: masaüstünde tarayıcının kendi listesi yerine macOS tarzı açılır pencere ---------- */
+// Var olan <select> öğeleri olduğu gibi kalır (değer, change olayı, erişilebilirlik); yalnızca açılan liste değişir.
+// Dokunmatik cihazlarda sistemin kendi seçicisi kullanılır.
+function initSelects() {
+  const fine = matchMedia('(hover:hover) and (pointer:fine)'); let menu = null, owner = null, items = [], cur = -1, buf = '', bufT = 0;
+  const close = (focus) => { if (!menu) return; const m = menu, o = owner; menu = owner = null; m.classList.add('out'); setTimeout(() => m.remove(), 130); o.removeAttribute('aria-expanded'); o.classList.remove('sel-open'); if (focus) o.focus(); };
+  const mark = (i, scroll = true) => { cur = i; items.forEach((el, k) => el.classList.toggle('hi', k === i)); if (scroll) items[i]?.scrollIntoView({ block: 'nearest' }); };
+  const pick = (i) => { const o = owner, el = items[i]; if (!el || el.dataset.dis) return; const changed = o.selectedIndex !== +el.dataset.i; o.selectedIndex = +el.dataset.i; close(true); if (changed) { o.dispatchEvent(new Event('input', { bubbles: true })); o.dispatchEvent(new Event('change', { bubbles: true })); } };
+  const step = (d) => { let i = cur; for (let n = 0; n < items.length; n++) { i = Math.min(items.length - 1, Math.max(0, i + d)); if (!items[i].dataset.dis) break; } mark(i); };
+  function open(sel) {
+    close(); owner = sel; menu = document.createElement('div'); menu.className = 'sel-menu'; menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-label', sel.getAttribute('aria-label') ?? document.querySelector(`label[for="${CSS.escape(sel.id || '_')}"]`)?.textContent ?? 'Seçenekler');
+    menu.innerHTML = [...sel.options].map((o, i) => (o.hidden ? '' : `<div class="sel-opt${o.selected ? ' on' : ''}" role="option" aria-selected="${o.selected}" data-i="${i}"${o.disabled ? ' data-dis="1" aria-disabled="true"' : ''}><svg class="ck" viewBox="0 0 24 24" aria-hidden="true"><path d="m5.500 12.500 4.500 4.500L18.500 7"/></svg><span></span></div>`)).join('');
+    items = [...menu.children]; items.forEach((el) => (el.lastElementChild.textContent = sel.options[+el.dataset.i].textContent));
+    document.body.append(menu); sel.setAttribute('aria-expanded', 'true'); sel.classList.add('sel-open');
+    const r = sel.getBoundingClientRect(), gap = 6, below = innerHeight - r.bottom - gap - 12, above = r.top - gap - 12, h = Math.min(menu.scrollHeight + 2, 440), up = below < Math.min(h, 200) && above > below;
+    menu.style.minWidth = Math.max(r.width, 150) + 'px'; menu.style.maxHeight = Math.max(120, Math.min(440, up ? above : below)) + 'px';
+    const w = menu.offsetWidth; menu.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+    if (up) { menu.style.bottom = innerHeight - r.top + gap + 'px'; menu.classList.add('up'); } else menu.style.top = r.bottom + gap + 'px';
+    mark(Math.max(0, items.findIndex((el) => el.classList.contains('on'))), false); items[cur]?.scrollIntoView({ block: 'center' });
+    menu.addEventListener('mousemove', (e) => { const el = e.target.closest('.sel-opt'); if (el && !el.dataset.dis) mark(items.indexOf(el), false); });
+    menu.addEventListener('mousedown', (e) => e.preventDefault());            // odak <select> üzerinde kalsın
+    menu.addEventListener('click', (e) => { const el = e.target.closest('.sel-opt'); if (el) pick(items.indexOf(el)); });
+  }
+  const usable = (t) => fine.matches && innerWidth > 760 && t instanceof HTMLSelectElement && !t.multiple && t.size <= 1 && !t.disabled;
+  document.addEventListener('mousedown', (e) => { if (menu && !menu.contains(e.target) && e.target !== owner) close(); if (e.button === 0 && usable(e.target)) { e.preventDefault(); e.target.focus(); menu && owner === e.target ? close() : open(e.target); } }, true);
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (!menu) { if (usable(t) && (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); open(t); } return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } else if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); } else if (e.key === 'Home') { e.preventDefault(); cur = 0; step(0); mark(cur); } else if (e.key === 'End') { e.preventDefault(); mark(items.length - 1); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(cur); } else if (e.key === 'Tab') close();
+    else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); clearTimeout(bufT); buf += e.key.toLocaleLowerCase('tr-TR'); bufT = setTimeout(() => (buf = ''), 700); const i = items.findIndex((el) => !el.dataset.dis && el.textContent.trim().toLocaleLowerCase('tr-TR').startsWith(buf)); if (i >= 0) mark(i); }
+  }, true);
+  addEventListener('scroll', (e) => { if (menu && !menu.contains(e.target)) close(); }, true); addEventListener('resize', () => close()); addEventListener('hashchange', () => close()); addEventListener('blur', () => close());
+  new MutationObserver(() => { if (menu && !owner.isConnected) close(); }).observe(document.body, { childList: true, subtree: true });
+}
+
 export function initShell(opts) {
+  initSelects();
   onTheme = opts.onTheme ?? onTheme;
   if (inited) return; inited = true;
   applyTheme(document.documentElement.dataset.theme || 'system');
