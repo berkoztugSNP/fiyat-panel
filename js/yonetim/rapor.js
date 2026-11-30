@@ -26,7 +26,7 @@ export function monthReport(ym, rate) {
     ads: { google: ads.google, meta: ads.meta, metaRows, total: ads.total, metaLinked: metaRows.length > 0, googleLinked: ads.series.some((s) => s.platform === 'Google Ads') }, exps, expTotal,
     // Ürün kârlılığı: reklam ve giderler hariç; yalnızca etiketi girilen siparişler
     prod: { count: lab.length, missing: live.length - lab.length, barkod, third, rate, cost, income: labIncome, profit: cost == null ? null : labIncome - cost, pct: cost ? ((labIncome - cost) / cost) * 100 : null },
-    total, profit, margin: income ? (profit / income) * 100 : null };
+    afterCost: income - (cost ?? 0), total, profit, margin: income ? (profit / income) * 100 : null };
 }
 // Seçilebilir aylar: sipariş, gider ya da reklam verisi olan aylar ve içinde bulunulan ay
 function months() {
@@ -50,37 +50,35 @@ const adLines = (R) => [['Google Ads', R.ads.googleLinked ? R.ads.google : null]
 
 export function render(view, { H, F, rerender, signal, ic }) {
   const list = months(), ym = (F.rMonth = list.includes(F.rMonth) ? F.rMonth : list[0]), rate = kurNow(), R = monthReport(ym, rate), P = R.prod, W = warnings(R), col = (v) => `var(--${v < 0 ? 'neg' : 'pos'})`;
-  const line = (l, v, sub = '', cls = '') => `<div class="rp-row ${cls}"><div><span>${l}</span>${sub ? `<small>${sub}</small>` : ''}</div><b class="num">${v}</b></div>`;
-  view.innerHTML = `<div class="bar"><select id="rpMonth" aria-label="Rapor ayı">${list.map((k) => `<option value="${k}"${k === ym ? ' selected' : ''}>${C.monthTR(k)}</option>`).join('')}</select><span class="grow"></span><button class="btn primary" id="rpPdf">${ic('i-doc')}<span>PDF indir</span></button></div>
-    <div class="rp-title"><h2>${C.monthTR(ym)} Raporu</h2><span class="small muted num">${dTR(R.r.from)} – ${dTR(R.r.to)}</span></div>
-    ${W.length ? `<div class="note warn">${W.map(esc).join('<br>')}</div>` : ''}
-    <div class="hero rp-hero">
-      <div><div class="h-l">Gelir · hesaba gelen</div><div class="h-v">${money(R.income, 0)}</div><div class="h-s">${R.orderCount} sipariş${R.returnCount ? ` · ${R.returnCount} iade hariç` : ''}</div></div>
-      <div><div class="h-l">Ürün kârı</div><div class="h-v" style="${P.profit == null ? '' : 'color:' + col(P.profit)}">${P.profit == null ? '—' : sign(P.profit)}</div><div class="h-s">${P.count ? `${P.count} üründe · reklam ve giderler hariç` : 'barkod etiket girilmemiş'}</div></div>
-      <div class="lead"><div class="h-l">Net ${R.profit < 0 ? 'zarar' : 'kâr'}</div><div class="h-v" style="color:${col(R.profit)}">${sign(R.profit)}</div><div class="h-s">tüm giderler düşüldükten sonra${R.margin == null ? '' : ' · gelirin ' + pctS(R.margin)}</div></div>
+  const kv = (l, v) => `<div><span>${l}</span><b class="num">${v}</b></div>`;
+  // Hesap adımı: işaret, başlık, tutar; ayrıntısı varsa tıklayınca açılır
+  const step = (op, label, value, sub, detail, cls = '') => { const head = `<i class="op" aria-hidden="true">${op}</i><div class="st-l"><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div><b class="num">${value}</b>`;
+    return detail ? `<details class="st ${cls}"><summary>${head}${ic('i-chev')}</summary><div class="st-d">${detail}</div></details>` : `<div class="st ${cls}"><div class="st-h">${head}</div></div>`; };
+  view.innerHTML = `<div class="rp-top"><div><h2>${C.monthTR(ym)}</h2><span class="small muted num">${dTR(R.r.from)} – ${dTR(R.r.to)}${R.open ? ' · ay devam ediyor' : ''}</span></div>
+      <div class="rp-act"><select id="rpMonth" aria-label="Rapor ayı">${list.map((k) => `<option value="${k}"${k === ym ? ' selected' : ''}>${C.monthTR(k)}</option>`).join('')}</select><button class="btn primary" id="rpPdf">${ic('i-doc')}<span>PDF indir</span></button></div></div>
+    <div class="rp-kpis">
+      <div><span>Hesaba gelen</span><b class="num">${money(R.income, 0)}</b><small>${R.orderCount} sipariş</small></div>
+      <div><span>Hesaba gelen − ürün maliyeti</span><b class="num">${sign(R.afterCost)}</b><small>reklam ve giderler öncesi</small></div>
+      <div class="net"><span>Net ${R.profit < 0 ? 'zarar' : 'kâr'}</span><b class="num" style="color:${col(R.profit)}">${sign(R.profit)}</b><small>${R.margin == null ? '—' : 'hesaba gelenin ' + pctS(R.margin)}</small></div>
     </div>
-    <div class="grid g2">
-      <div class="card rp-card"><h2>Ürün kârlılığı</h2><p class="rp-hint">Reklam ve giderlerden bağımsız; yalnızca ürün maliyeti düşülür.</p>
-        ${line('Barkod etiketi girilen ürün', `${P.count} adet`)}
-        ${line('Toplam barkod', bk(P.barkod))}
-        ${line('Toplam barkod ÷ 3', n0(P.third, 2) + ' $')}
-        ${line('Dolar kuru', rate ? kurFmt(rate) + ' ₺' : 'alınamadı', 'şu anki kur; PDF indirilirken yeniden okunur')}
-        ${line('Ürün maliyeti', P.cost == null ? '—' : money(P.cost), rate ? `${n0(P.third, 2)} $ × ${kurFmt(rate)}` : '', 'tot')}
-        ${line('Bu ürünlerde hesaba gelen', money(P.income))}
-        ${line('Ürün kârı', P.profit == null ? '—' : `<span style="color:${col(P.profit)}">${sign(P.profit)}</span>`, P.pct == null ? '' : `maliyetin üzerine ${pctS(P.pct)} kâr`, 'tot big')}</div>
-      <div class="card rp-card"><h2>Giderler</h2><p class="rp-hint">Reklam harcamaları ve ${C.monthTR(ym)} için girilen giderler.</p>
-        ${adLines(R).map(([l, v]) => line(esc(l), v == null ? '<span class="muted">bağlı değil</span>' : money(v))).join('')}
-        ${R.exps.map((e) => line(esc(e.category), money(e.total))).join('') || line('<span class="muted">Bu ay için gider girilmemiş</span>', '—')}
-        ${line('Reklam ve giderler toplamı', money(R.ads.total + R.expTotal), '', 'tot')}</div>
-    </div>
-    <div class="card rp-card rp-sum"><h2>Sonuç</h2>
-      ${line('Gelir · hesaba gelen', money(R.income))}
-      ${line('Ürün maliyeti', P.cost == null ? '—' : '− ' + money(P.cost))}${line('Reklam', '− ' + money(R.ads.total))}${line('Giderler', '− ' + money(R.expTotal))}
-      ${line('Net ' + (R.profit < 0 ? 'zarar' : 'kâr'), `<span style="color:${col(R.profit)}">${sign(R.profit)}</span>`, R.margin == null ? '' : `gelirin ${pctS(R.margin)} kadarı`, 'tot big')}</div>
-    <div class="card rp-card"><h2>Aylara göre</h2><div class="tbl-wrap flat"><table><thead><tr><th>Ay</th><th class="r">Gelir</th><th class="r">Ürün maliyeti</th><th class="r">Reklam</th><th class="r">Giderler</th><th class="r">Net kâr</th></tr></thead><tbody>${list.slice(0, 12).map((k) => { const m = k === ym ? R : monthReport(k, rate); return `<tr${k === ym ? ' class="sel"' : ''}><td><a href="#" data-rpm="${k}">${C.monthTR(k)}</a></td><td class="r num">${money(m.income, 0)}</td><td class="r num">${m.prod.cost == null ? '—' : money(m.prod.cost, 0)}${m.prod.missing ? `<small class="muted"> · ${m.prod.count}/${m.orderCount}</small>` : ''}</td><td class="r num">${money(m.ads.total, 0)}</td><td class="r num">${money(m.expTotal, 0)}</td><td class="r num"><b style="color:${col(m.profit)}">${sign(m.profit)}</b></td></tr>`; }).join('')}</tbody></table></div>
-      <p class="small muted" style="margin:10px 0 0">Ürün maliyetinin yanındaki "6/121" gibi sayılar, o ay barkod etiketi girilen sipariş sayısını gösterir.</p></div>`;
+    ${W.length ? `<details class="rp-warn"><summary>${ic('i-alert')}<span>${W.length} konu bu rakamları etkiliyor</span>${ic('i-chev')}</summary><ul>${W.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}
+    <div class="card rp-st"><h3>Hesap özeti</h3>
+      ${step('', 'Hesaba gelen', money(R.income), `${R.orderCount} sipariş${R.returnCount ? ` · ${R.returnCount} iade hariç` : ''}`)}
+      ${step('−', 'Ürün maliyeti', P.cost == null ? '—' : money(P.cost), P.count ? `${P.count} ürün · ${bk(P.barkod)} ÷ 3 × ${rate ? kurFmt(rate) : '—'}` : 'barkod etiket girilmemiş',
+        `<div class="st-kv">${kv('Barkod etiketi girilen ürün', `${P.count} adet`)}${kv('Toplam barkod', bk(P.barkod))}${kv('Toplam barkod ÷ 3', n0(P.third, 2) + ' $')}${kv('Dolar kuru (şu an)', rate ? kurFmt(rate) + ' ₺' : 'alınamadı')}${kv('Ürün maliyeti', P.cost == null ? '—' : money(P.cost))}</div>`)}
+      ${step('=', 'Hesaba gelen − ürün maliyeti', sign(R.afterCost), 'reklam ve giderler öncesi kalan', '', 'sub')}
+      ${step('−', 'Reklam', money(R.ads.total), adLines(R).map(([l, v]) => `${esc(l)}${v == null ? ' bağlı değil' : ''}`).join(' · '), `<div class="st-kv">${adLines(R).map(([l, v]) => kv(esc(l), v == null ? '<span class="muted">bağlı değil</span>' : money(v))).join('')}</div>`)}
+      ${step('−', 'Giderler', money(R.expTotal), R.exps.length ? `${R.exps.length} kalem` : 'bu ay için gider girilmemiş', R.exps.length ? `<div class="st-kv">${R.exps.map((e) => kv(esc(e.category), money(e.total))).join('')}</div>` : '')}
+      ${step('=', 'Net ' + (R.profit < 0 ? 'zarar' : 'kâr'), `<span style="color:${col(R.profit)}">${sign(R.profit)}</span>`, R.margin == null ? '' : `hesaba gelenin ${pctS(R.margin)} kadarı`, '', 'tot')}</div>
+    <div class="card rp-st"><h3>Ürün kârlılığı <small>yalnızca barkod etiketi girilen ${P.count} ürün · reklam ve giderler hariç</small></h3>
+      <div class="rp-prod"><div><span>Bu ürünlerde hesaba gelen</span><b class="num">${money(P.income, 0)}</b></div><i aria-hidden="true">−</i><div><span>Ürün maliyeti</span><b class="num">${P.cost == null ? '—' : money(P.cost, 0)}</b></div><i aria-hidden="true">=</i>
+        <div><span>Ürün kârı</span><b class="num" style="${P.profit == null ? '' : 'color:' + col(P.profit)}">${P.profit == null ? '—' : sign(P.profit)}</b>${P.pct == null ? '' : `<small>maliyetin üzerine ${pctS(P.pct)}</small>`}</div></div></div>
+    <details class="card rp-st rp-months"><summary><h3>Diğer aylar</h3>${ic('i-chev')}</summary><div class="tbl-wrap flat"><table><thead><tr><th>Ay</th><th class="r">Hesaba gelen</th><th class="r">Ürün maliyeti</th><th class="r">Reklam</th><th class="r">Giderler</th><th class="r">Net kâr</th></tr></thead><tbody>${list.slice(0, 12).map((k) => { const m = k === ym ? R : monthReport(k, rate); return `<tr${k === ym ? ' class="sel"' : ''}><td><a href="#" data-rpm="${k}">${C.monthTR(k)}</a></td><td class="r num">${money(m.income, 0)}</td><td class="r num">${m.prod.cost == null ? '—' : money(m.prod.cost, 0)}${m.prod.missing ? `<small class="muted"> · ${m.prod.count}/${m.orderCount}</small>` : ''}</td><td class="r num">${money(m.ads.total, 0)}</td><td class="r num">${money(m.expTotal, 0)}</td><td class="r num"><b style="color:${col(m.profit)}">${sign(m.profit)}</b></td></tr>`; }).join('')}</tbody></table></div>
+      <p class="small muted" style="margin:10px 0 0">Ürün maliyetinin yanındaki "37/121" gibi sayılar, o ay barkod etiketi girilen sipariş sayısını gösterir.</p></details>`;
   $('#rpMonth', view).onchange = (e) => { F.rMonth = e.target.value; rerender(); };
   view.querySelectorAll('[data-rpm]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); F.rMonth = a.dataset.rpm; rerender(); scrollTo(0, 0); }));
+  // Açık ayrıntılar yeniden çizimde (kur değişimi, yeni veri) kapanmasın
+  const dets = [...view.querySelectorAll('details')]; dets.forEach((d, n) => { d.open = !!F.rOpen?.[n]; d.addEventListener('toggle', () => { (F.rOpen ??= {})[n] = d.open; }); });
   document.addEventListener('kur', () => { if (!document.activeElement?.matches?.('#rpMonth')) rerender(); }, { signal });
   const btn = $('#rpPdf', view);
   btn.onclick = async () => { const t = btn.innerHTML; btn.disabled = true; btn.querySelector('span').textContent = 'Kur alınıyor…';
@@ -104,7 +102,7 @@ export async function buildDoc(R, fx, user, logo) {
   const band = (l, sub, v, fill) => ({ table: { widths: ['*', 'auto'], body: [[{ text: [{ text: l, bold: true, fontSize: 10 }, ...(sub ? [{ text: '   ' + sub, fontSize: 8 }] : [])], color: '#fff', fillColor: fill, margin: [0, 2, 0, 0] }, { text: v, bold: true, fontSize: 13, color: '#fff', fillColor: fill, alignment: 'right', noWrap: true }]] }, layout: pad(8, 12), margin: [0, 6, 0, 0] });
   const W = warnings(R);
   const content = [
-    { columns: [tile('Gelir · hesaba gelen', tl(R.income), `${R.orderCount} sipariş${R.returnCount ? ` · ${R.returnCount} iade hariç` : ''}`), tile('Ürün kârı', P.profit == null ? '—' : sgn(P.profit), `${P.count} üründe · reklam ve giderler hariç`, P.profit == null ? INK : tone(P.profit)), tile('Net ' + (R.profit < 0 ? 'zarar' : 'kâr'), sgn(R.profit), 'tüm giderler düşüldükten sonra', tone(R.profit), R.profit < 0 ? '#fbeceb' : '#e9f5ee')], columnGap: 8 },
+    { columns: [tile('Gelir · hesaba gelen', tl(R.income), `${R.orderCount} sipariş${R.returnCount ? ` · ${R.returnCount} iade hariç` : ''}`), tile('Hesaba gelen − ürün maliyeti', sgn(R.afterCost), 'reklam ve giderler öncesi'), tile('Net ' + (R.profit < 0 ? 'zarar' : 'kâr'), sgn(R.profit), 'tüm giderler düşüldükten sonra', tone(R.profit), R.profit < 0 ? '#fbeceb' : '#e9f5ee')], columnGap: 8 },
     ...(W.length ? [{ table: { widths: ['*'], body: [[{ stack: W.map((t) => ({ text: '• ' + t, margin: [0, 1, 0, 1] })), fontSize: 7.5, color: '#7a4b00', fillColor: '#fff6e5' }]] }, layout: pad(6, 12), margin: [0, 10, 0, 0] }] : []),
     h('1', 'Ürün kârlılığı', 'reklam ve giderlerden bağımsız; yalnızca ürün maliyeti düşülür'),
     rows([row('Barkod etiketi girilen ürün', `${P.count} adet`), row('Toplam barkod', bk(P.barkod)), row('Toplam barkod ÷ 3', `${bk(P.barkod)} ÷ 3 = ${n0(P.third, 2)} USD`),
@@ -114,9 +112,9 @@ export async function buildDoc(R, fx, user, logo) {
     h('2', 'Giderler', `reklam harcamaları ve ${month} giderleri`),
     rows([...adLines(R).map(([l, v]) => row(l, v == null ? 'bağlı değil' : tl(v))), ...(R.exps.length ? R.exps.map((e) => row(e.category, tl(e.total))) : [row('Bu ay için gider girilmemiş', '—', '', { color: MUTE })]), row('Reklam ve giderler toplamı', tl(R.ads.total + R.expTotal), '', { bold: true })]),
     { unbreakable: true, stack: [h('3', 'Sonuç', month),
-      rows([row('Gelir · hesaba gelen toplam', tl(R.income)), row('Ürün maliyeti', '− ' + tl(P.cost ?? 0), '', { color: MUTE }), row('Reklam', '− ' + tl(R.ads.total), '', { color: MUTE }), row('Giderler', '− ' + tl(R.expTotal), '', { color: MUTE })]),
+      rows([row('Gelir · hesaba gelen toplam', tl(R.income)), row('Ürün maliyeti', '− ' + tl(P.cost ?? 0), '', { color: MUTE }), row('Hesaba gelen − ürün maliyeti', sgn(R.afterCost), 'reklam ve giderler öncesi kalan', { bold: true }), row('Reklam', '− ' + tl(R.ads.total), '', { color: MUTE }), row('Giderler', '− ' + tl(R.expTotal), '', { color: MUTE })]),
       band('NET ' + (R.profit < 0 ? 'ZARAR' : 'KÂR'), R.margin == null ? '' : `gelirin ${pc(R.margin)} kadarı`, sgn(R.profit), tone(R.profit))] },
-    { text: 'Gelir, sipariş tablosundaki "hesaba gelen" tutarların toplamıdır (iadeler hariç). Ürün maliyeti = toplam barkod ÷ 3 × dolar kuru. Ürün kârı yalnızca barkod etiketi girilen siparişler üzerinden hesaplanır. Net kâr = gelir − ürün maliyeti − reklam − giderler. Reklam harcaması tıklama maliyetidir; fatura tutarından farklı olabilir.', fontSize: 7, color: MUTE, margin: [0, 9, 0, 0], lineHeight: 1.2 },
+    { text: 'Gelir, sipariş tablosundaki "hesaba gelen" tutarların toplamıdır (iadeler hariç). Ürün maliyeti = toplam barkod ÷ 3 × dolar kuru. Ürün kârı yalnızca barkod etiketi girilen siparişler üzerinden hesaplanır. Net kâr = hesaba gelen − ürün maliyeti − reklam − giderler. Reklam harcaması tıklama maliyetidir; fatura tutarından farklı olabilir.', fontSize: 7, color: MUTE, margin: [0, 9, 0, 0], lineHeight: 1.2 },
   ];
   return { pageSize: 'A4', pageMargins: [40, 98, 40, 40],
     header: { margin: [40, 28, 40, 0], stack: [{ columns: [{ stack: [{ text: month, fontSize: 22, bold: true, color: INK }, { text: `Aylık Gelir · Gider Raporu   ·   ${dTR(R.r.from)} – ${dTR(R.r.to)}`, fontSize: 9, color: MUTE, margin: [0, 3, 0, 0] }] }, { image: logo, width: 96, alignment: 'right', margin: [0, 6, 0, 0] }] }, { canvas: [{ type: 'line', x1: 0, y1: 10, x2: 515, y2: 10, lineWidth: 0.8, lineColor: HAIR }] }] },
