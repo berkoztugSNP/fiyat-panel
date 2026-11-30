@@ -1,7 +1,7 @@
 import { buildSegments, equivalents, versusRef, median, bucketLabel, CT_BUCKETS, segKey, norm, classify, compareNote, clarityRank, colorRank } from './core.js';
 import { parseMerchantFeed } from './feed.js';
 import { parseSavedPage } from './parse.js';
-import { initShell, toast, openLayer, closeLayer, updateNav, setBadge, swapView, cssv, isDark } from './ui.js';
+import { initShell, toast, openLayer, closeLayer, updateNav, setBadge, swapView, cancelSwap, cssv, isDark } from './ui.js';
 import * as YON from './yonetim/app.js';
 import * as MH from './mh/app.js';
 import * as PZ from './pazar/app.js';
@@ -68,9 +68,8 @@ $('#loginForm').addEventListener('submit', async (ev) => {
 const logout = () => { sessionStorage.removeItem('sp_s'); location.hash = ''; location.reload(); };
 $('#logout').addEventListener('click', logout);
 
-async function start(s) {
-  S.data = await loadData(s.key, s.rk);
-  S.user = s.user;
+// Yüklenen veri paketini kullanıma hazırlar (yerel yüklemelerle birleştirme, dizinler, referans marka). İlk açılışta ve canlı yenilemede çalışır.
+function hydrate() {
   S.localFeed = null;
   try {
     const lf = JSON.parse(localStorage.getItem('sp_feed') ?? 'null');
@@ -94,6 +93,35 @@ async function start(s) {
   const saved = localStorage.getItem('sp_ref');
   S.ref = withData.includes(saved) ? saved : withData.includes(natural) ? natural : withData[0] ?? null;
   S.natural = natural;
+  return withData;
+}
+
+/* ---------- Canlı yenileme: başka bir kullanıcının kaydı ya da saatlik güncelleme yayınlandığında sayfa kendiliğinden güncellenir ---------- */
+let liveBusy = false;
+async function liveCheck() {
+  if (!S.ready || liveBusy || document.hidden) return;
+  try {
+    const uj = await (await fetch('users.json?_=' + Date.now(), { cache: 'no-store' })).json();
+    if (!(uj.v - Date.parse(S.data.generatedAt) > 45000)) return;                       // yayındaki paket elimizdekiyle aynı
+    const ae = document.activeElement;                                                    // kullanıcı bir şey yazarken ya da bir pencere açıkken bölünmez; sonraki turda denenir
+    if (document.querySelector('.sheet-root.open, .palette.open, .sel-menu') || (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'search' && ae.value)) return;
+    liveBusy = true;
+    const s = JSON.parse(sessionStorage.getItem('sp_s') ?? 'null'); if (!s) return;
+    const data = await loadData(s.key, s.rk);
+    if (data.generatedAt <= S.data.generatedAt) return;
+    S.data = data; hydrate(); S.evCache = null;
+    YON.refresh(S.data.yonetim, S.data.generatedAt); if (can('p')) PZ.refresh(S.data.pazar, S.data.generatedAt);
+    alertBadge(); banners();
+    const app = document.documentElement.dataset.app; if (app === 'f' || !app) route(true);
+  } catch { /* ağ hatası ya da anahtar değişimi: bir sonraki turda yeniden denenir */ } finally { liveBusy = false; }
+}
+setInterval(liveCheck, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) liveCheck(); });
+
+async function start(s) {
+  S.data = await loadData(s.key, s.rk);
+  S.user = s.user;
+  const withData = hydrate();
   const sel = $('#refSel');
   sel.innerHTML = withData.map((b) => `<option value="${b}">${esc(brand(b).name)}</option>`).join('');
   sel.value = S.ref ?? '';
@@ -790,6 +818,7 @@ function route(keepScroll) {
   document.documentElement.dataset.app = app;
   $('#appGo').innerHTML = Object.keys(APPS).filter((a) => a !== app && can(a)).map((a) => a === 'f' ? `<a class="app-go to-f" href="${APPS[a].hash}"><svg class="ic chev back"><use href="#i-chev"/></svg><span>${APPS[a].go}</span></a>` : `<a class="app-go to-y" href="${APPS[a].hash}"><svg class="ic"><use href="#${APPS[a].icon}"/></svg><span>${APPS[a].go}</span><svg class="ic chev"><use href="#i-chev"/></svg></a>`).join('');
   document.querySelector('#yFoot')?.remove();
+  if (app !== 'f') cancelSwap();
   if (app !== 'm') MH.leave();
   if (app !== 'p') PZ.leave();
   if (app === 'p') { lastRoute = null; PZ.route(r.slice(2) || 'genel'); return; }

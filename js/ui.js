@@ -216,8 +216,11 @@ export function initShell(opts) {
 }
 
 // Sayfa içeriğini yenilerken yumuşak geçiş
+// Sayfa geçişi bir sonraki karede çizilir; o arada başka bir bölüme geçildiyse (cancelSwap) eski sayfa yeni bölümün üzerine çizilmez
+let swapTok = 0;
+export const cancelSwap = () => { swapTok++; };
 export function swapView(render) {
-  const view = $('#view');
-  const go = () => { render(); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); labelTables(view); };
+  const view = $('#view'), tok = ++swapTok;
+  const go = () => { if (tok !== swapTok) return; render(); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); labelTables(view); };
   if (document.startViewTransition && !reduced() && !isPhone()) document.startViewTransition(go); else go();
 }

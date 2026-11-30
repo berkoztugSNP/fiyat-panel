@@ -42,6 +42,7 @@ async function submit(op) {
   try { localStorage.setItem(PEND, JSON.stringify([...pend(), { ...full, at: new Date().toISOString() }])); } catch {}
   applyShared(); emit();
 }
+export function refreshShared({ generatedAt, expenses, settings }) { if (!SH) return; SH.gen = generatedAt; SH.expenses = expenses ?? []; SH.settings = settings ?? {}; applyShared(); emit(); }
 const slim = (e) => ({ id: e.id, category: e.category, month: e.month ?? e.date?.slice(0, 7), amount: e.amount ?? e.net ?? e.gross });
 
 export async function init(user, shared) {
@@ -55,7 +56,8 @@ export async function init(user, shared) {
     applyShared();
     // Daha önce yalnızca bu tarayıcıda tutulan giderler bir kez ortak kayda aktarılır (aynı kayıt numarasıyla; çoğalmaz)
     let moved = null; try { moved = localStorage.getItem('sp_yon_tasindi'); } catch {}
-    const todo = local.map(slim).filter((e) => e.id && e.category && e.month && e.amount > 0 && !D.expenses.some((x) => x.id === e.id));
+    // Aynı gideri (tür + ay + tutar) başka bir kullanıcı zaten girdiyse yeniden eklenmez
+    const todo = local.map(slim).filter((e) => e.id && e.category && e.month && e.amount > 0 && !D.expenses.some((x) => x.id === e.id || (x.category === e.category && x.month === e.month && +x.amount === +e.amount)));
     if (!moved && (todo.length || (localBudget && SH.settings.adBudget == null))) {
       D.migrating = todo.length;
       (async () => { try { if (todo.length) await submit({ t: 'expense.batch', data: { items: todo } }); if (localBudget && SH.settings.adBudget == null) await submit({ t: 'setting.set', data: { adBudget: +localBudget } }); localStorage.setItem('sp_yon_tasindi', new Date().toISOString()); D.migrated = todo.length; } catch (e) { D.migrateError = e.message; } D.migrating = 0; emit(); })();

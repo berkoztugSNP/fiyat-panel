@@ -295,6 +295,7 @@ export function route(name) {
   if (changed) { view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); scrollTo(0, 0); } else scrollTo(0, y);
 }
 export const leave = () => { last = null; };
+export function refresh(data, generatedAt) { if (!H) return; D = { brands: [], ads: [], web: {}, google: null, youtube: null, instagram: null, ...(data ?? {}) }; GEN = generatedAt; if (document.documentElement.dataset.app === 'p' && !document.querySelector('.sheet-root.open')) route(page); }
 export function init(host) {
   H = host; D = { brands: [], ads: [], web: {}, google: null, youtube: null, instagram: null, ...(host.data ?? {}) }; GEN = host.generatedAt;
   const live = () => document.documentElement.dataset.app === 'p';
