@@ -725,3 +725,4 @@ td.kar{white-space:nowrap;line-height:1.25} .kar-v{display:inline-flex;flex-dire
 .rp-legend{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--text-2);margin-bottom:14px} .rp-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
 .rp-card tr.sel td{background:var(--neutral-soft)} .rp-card .tbl-wrap.flat{border:0;box-shadow:none;border-radius:0;background:none;margin:0 -4px} #rpPdf .ic{width:17px;height:17px}
 .rp-hero{grid-template-columns:1fr 1fr 1.25fr}
+.rp-title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:4px 2px 12px} .rp-title h2{margin:0;font-size:24px;letter-spacing:-.02em} .rp-hint{margin:0 0 6px;color:var(--text-2);font-size:var(--fs-foot)} .rp-card .rp-hint+.rp-row{border-top:0}
