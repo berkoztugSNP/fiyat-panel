@@ -784,7 +784,7 @@ function badge() {
 }
 // Mobil başlıktaki logo: dokununca ya da basılı tutunca ekran değiştirici açılır; seçim animasyonla geçer
 // Bölümler: Fiyat Takip herkese açık; diğerleri kullanıcının yetkisine bağlı
-const APPS = { f: { name: 'Fiyat Takip', hash: '#/genel', go: "Fiyat Takip'e Dön", icon: 'i-compare' }, y: { name: 'Yönetim Paneli', hash: '#/y/genel', role: 'yonetim', go: 'Yönetim Paneline Giriş', icon: 'i-wallet' }, m: { name: 'Müşteri Hizmetleri', hash: '#/m/kayitlar', role: 'mh', go: 'Müşteri Hizmetlerine Giriş', icon: 'i-chat' }, p: { name: 'Pazarlama İstihbaratı', hash: '#/p/genel', role: 'pazar', go: 'Pazarlama İstihbaratına Giriş', icon: 'i-mega' } };
+const APPS = { f: { name: 'Fiyat Takip', short: 'Fiyat', hash: '#/genel', go: "Fiyat Takip'e Dön", icon: 'i-compare' }, y: { name: 'Yönetim Paneli', short: 'Yönetim', hash: '#/y/genel', role: 'yonetim', go: 'Yönetim Paneline Giriş', icon: 'i-wallet' }, m: { name: 'Müşteri Hizmetleri', short: 'Müşteri', hash: '#/m/kayitlar', role: 'mh', go: 'Müşteri Hizmetlerine Giriş', icon: 'i-chat' }, p: { name: 'Pazarlama İstihbaratı', short: 'Pazarlama', hash: '#/p/genel', role: 'pazar', go: 'Pazarlama İstihbaratına Giriş', icon: 'i-mega' } };
 const can = (a) => !!APPS[a] && (!APPS[a].role || (S.data?.roles ?? []).includes(APPS[a].role));
 function bindLogoHold() {
   const el = $('#logoHold'), ov = $('#appShift'), sw = $('#appSw'); if (!el || el.dataset.bound) return; el.dataset.bound = 1;
@@ -816,7 +816,11 @@ function route(keepScroll) {
   const app = r === 'y' || r.startsWith('y/') ? 'y' : r === 'm' || r.startsWith('m/') ? 'm' : r === 'p' || r.startsWith('p/') ? 'p' : 'f';
   if (!can(app)) { location.hash = '#/genel'; return; }   // yetkisi olmayan bölüm açılmaz
   document.documentElement.dataset.app = app;
-  $('#appGo').innerHTML = Object.keys(APPS).filter((a) => a !== app && can(a)).map((a) => a === 'f' ? `<a class="app-go to-f" href="${APPS[a].hash}"><svg class="ic chev back"><use href="#i-chev"/></svg><span>${APPS[a].go}</span></a>` : `<a class="app-go to-y" href="${APPS[a].hash}"><svg class="ic"><use href="#${APPS[a].icon}"/></svg><span>${APPS[a].go}</span><svg class="ic chev"><use href="#i-chev"/></svg></a>`).join('');
+  // Paneller arası geçiş: iOS tarzı bölmeli denetim. Düğümler korunur ki seçim değişirken geçiş canlandırılabilsin.
+  { const host = $('#appGo'), ids = Object.keys(APPS).filter(can), sig = ids.join('');
+    if (ids.length < 2) { host.innerHTML = ''; host.dataset.sig = ''; }
+    else { if (host.dataset.sig !== sig) { host.dataset.sig = sig; host.setAttribute('role', 'navigation'); host.setAttribute('aria-label', 'Panel değiştir'); host.innerHTML = ids.map((a) => `<a class="app-seg" data-seg="${a}" href="${APPS[a].hash}" title="${APPS[a].name}" aria-label="${APPS[a].name}"><svg class="ic"><use href="#${APPS[a].icon}"/></svg><span>${APPS[a].short}</span></a>`).join(''); }
+      host.querySelectorAll('[data-seg]').forEach((el) => { const on = el.dataset.seg === app; el.classList.toggle('on', on); on ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current'); }); } }
   document.querySelector('#yFoot')?.remove();
   if (app !== 'f') cancelSwap();
   if (app !== 'm') MH.leave();
