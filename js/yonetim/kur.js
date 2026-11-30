@@ -43,6 +43,8 @@ async function tick() {
   if (!cur) setTimeout(tick, 5000); // ilk okuma başarısızsa 30 sn beklemeden yeniden dene
 }
 export const kurNow = () => cur?.sell ?? null;
+// Kuru şimdi yeniden oku (PDF raporu için); okunamazsa en son bilinen kur döner
+export async function kurFresh() { const prev = cur; try { cur = await read(); err = ''; tried = true; paint(prev); if (cur.sell !== prev?.sell) document.dispatchEvent(new CustomEvent('kur')); } catch {} return cur; }
 export function initKur() {
   const host = $('.top-actions'); if (!host || $('#fxPill')) return;
   el = document.createElement('button'); el.id = 'fxPill'; el.type = 'button'; el.className = 'fx-pill'; el.setAttribute('aria-haspopup', 'dialog'); el.setAttribute('aria-expanded', 'false');

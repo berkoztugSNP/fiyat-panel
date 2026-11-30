@@ -3,6 +3,7 @@ import * as DB from './store.js';
 import { D } from './store.js';
 import * as C from './calc.js';
 import { initKur, kurNow } from './kur.js';
+import * as RP from './rapor.js';
 import { money, pct, num, dTR, parseNum, X } from './calc.js';
 
 
@@ -17,7 +18,7 @@ try { Object.assign(Y, JSON.parse(sessionStorage.getItem('sp_y') ?? '{}')); } ca
 const save = () => { try { sessionStorage.setItem('sp_y', JSON.stringify({ preset: Y.preset, custom: Y.custom, compare: Y.compare, cmpCustom: Y.cmpCustom })); } catch {} };
 const range = () => C.rangeOf(Y.preset, Y.custom);
 
-export const TITLES = { genel: ['Genel Bakış', 'Hesaba gelen, reklam harcaması ve giderler'], siparisler: ['Siparişler', 'Sipariş tablosundan otomatik gelir'], reklam: ['Reklam Harcamaları', 'Google Ads ve Meta Ads; otomatik çekilir'], giderler: ['Giderler', 'Aylık giderler'], ayarlar: ['Ayarlar', 'Bağlantılar, bütçe ve yedek'] };
+export const TITLES = { genel: ['Genel Bakış', 'Hesaba gelen, reklam harcaması ve giderler'], siparisler: ['Siparişler', 'Sipariş tablosundan otomatik gelir'], reklam: ['Reklam Harcamaları', 'Google Ads ve Meta Ads; otomatik çekilir'], giderler: ['Giderler', 'Aylık giderler'], raporlar: ['Raporlar', 'Aylık gelir, gider ve kâr; PDF olarak indirilebilir'], ayarlar: ['Ayarlar', 'Bağlantılar, bütçe ve yedek'] };
 const TABS = ['genel', 'siparisler', 'reklam', 'giderler', 'more'];
 
 /* ---------- Ortak parçalar ---------- */
@@ -188,6 +189,8 @@ const pages = {
       ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Tarih</th>${series.map((s) => `<th class="r">${esc(s.label)}</th>`).join('')}<th class="r">Toplam</th></tr></thead><tbody>${rows.slice(0, 400).map((x) => `<tr><td class="num">${dTR(x.d)}</td>${x.v.map((v) => `<td class="r num">${v ? money(v) : '—'}</td>`).join('')}<td class="r num"><b>${money(x.v.reduce((t, v) => t + v, 0))}</b></td></tr>`).join('')}</tbody></table></div>` : `<div class="card empty"><b>Bu dönemde harcama yok</b>Dönemi genişletmeyi deneyin.</div>`}`;
     bindRange(view, () => route('reklam')); bindRefresh(view); adChart($('#yc3'), ds);
   },
+
+  raporlar(view) { RP.render(view, { H, F, ic, rerender: () => route('raporlar'), signal: abort(true) }); },
 
   giderler(view) {
     const ym = (F.month ??= C.todayTR().slice(0, 7)), list = D.expenses.filter((e) => C.expMonth(e) === ym).sort((a, b) => C.expAmount(b) - C.expAmount(a)), total = list.reduce((t, e) => t + C.expAmount(e), 0);
