@@ -221,7 +221,10 @@ canvas{max-width:100%}
 /* Sayfanın üstünde çok hafif bir marka ışığı: derinlik hissi, dekor değil */
 .app::before{content:"";position:fixed;inset:0 0 auto 0;height:340px;pointer-events:none;background:radial-gradient(60% 100% at 78% 0%,var(--accent-tint),transparent 70%);z-index:0}
 .side{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:var(--s4);padding:14px 12px;background:var(--material);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border-right:1px solid var(--hairline);z-index:var(--z-top);overflow:hidden}
-.side-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}
+.side-top{display:flex;align-items:center;justify-content:center;position:relative;min-height:52px;padding:4px 0}
+.side-logo{display:grid;place-items:center;color:var(--text);border-radius:10px;padding:4px 8px;transition:opacity var(--d2) var(--ease)} .side-logo:hover{opacity:.72} .side-logo .full{display:block;height:34px;width:auto} .side-logo .mark{display:none;height:26px;width:auto}
+.side-top #sideToggle{position:absolute;right:-2px;top:50%;transform:translateY(-50%);opacity:.55;transition:opacity var(--d2) var(--ease)} .side-top:hover #sideToggle,.side-top #sideToggle:focus-visible{opacity:1}
+.login-logo{align-self:center;color:var(--text);padding:6px 0 2px} .login-logo svg{display:block;width:170px;height:auto}
 .brand-tile{background:#fff;border-radius:var(--r-md);display:grid;place-items:center;padding:10px 14px;box-shadow:var(--e1);border:1px solid var(--hairline)}
 .brand-tile img{display:block;height:auto}
 .brand-tile.sm{padding:7px 10px;border-radius:10px} .brand-tile.sm img{width:104px}
@@ -240,8 +243,8 @@ canvas{max-width:100%}
 /* Daraltılmış kenar çubuğu */
 :root[data-side="mini"] .app{grid-template-columns:var(--side-mini) minmax(0,1fr)}
 :root[data-side="mini"] .side{padding-inline:12px}
-:root[data-side="mini"] .side .brand-tile,:root[data-side="mini"] .nav-label,:root[data-side="mini"] .nav a span,:root[data-side="mini"] .nav-row span,:root[data-side="mini"] .search-btn span,:root[data-side="mini"] .search-btn kbd,:root[data-side="mini"] .who{display:none}
-:root[data-side="mini"] .side-top{justify-content:center}
+:root[data-side="mini"] .nav-label,:root[data-side="mini"] .nav a span,:root[data-side="mini"] .nav-row span,:root[data-side="mini"] .search-btn span,:root[data-side="mini"] .search-btn kbd,:root[data-side="mini"] .who{display:none}
+:root[data-side="mini"] .side-top{flex-direction:column;gap:6px} :root[data-side="mini"] .side-top #sideToggle{position:static;transform:none;opacity:1} :root[data-side="mini"] .side-logo{padding:4px} :root[data-side="mini"] .side-logo .full{display:none} :root[data-side="mini"] .side-logo .mark{display:block}
 :root[data-side="mini"] .nav a,:root[data-side="mini"] .nav-row,:root[data-side="mini"] .search-btn{justify-content:center;padding:0;width:44px;margin-inline:auto}
 :root[data-side="mini"] .nav{gap:4px;padding-top:6px}
 :root[data-side="mini"] .nav a .badge{position:absolute;top:2px;right:2px;min-width:16px;height:16px;font-size:9.5px}
@@ -435,7 +438,7 @@ textarea:focus-visible{outline:none;background:var(--surface);border-color:var(-
 /* Tablet: kenar çubuğu kendiliğinden daralır */
 @media (min-width:761px) and (max-width:1024px){
   .app{grid-template-columns:var(--side-mini) minmax(0,1fr)}
-  .side .brand-tile,.nav-label,.nav a span,.nav-row span,.search-btn span,.search-btn kbd,.who,#sideToggle{display:none}
+  .nav-label,.nav a span,.nav-row span,.search-btn span,.search-btn kbd,.who,#sideToggle{display:none} .side-logo{padding:4px} .side-logo .full{display:none} .side-logo .mark{display:block}
   .nav a,.nav-row,.search-btn{justify-content:center;padding:0;width:44px;height:44px;margin-inline:auto}
   .nav{gap:4px}
   .nav a .badge{position:absolute;top:2px;right:2px;min-width:16px;height:16px;font-size:9.5px}
