@@ -283,8 +283,10 @@ export function route(name) {
   $('#pageTitle').textContent = TITLES[Y.page][0]; $('#pageSub').textContent = TITLES[Y.page][1]; document.title = `${TITLES[Y.page][0]} · Yönetim Paneli`;
   abort(); H.resetCharts();
   const view = $('#view'), changed = last !== Y.page; last = Y.page;
-  const y = scrollY; const out = pages[Y.page](view);
-  Promise.resolve(out).then(() => { if (changed) { view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); scrollTo(0, 0); } else scrollTo(0, y); });
+  // Bir sayfa hata verirse yalnızca o sayfada uyarı gösterilir; oturum kapanmaz, diğer sayfalar çalışmaya devam eder
+  const fail = (err) => { console.error(err); view.innerHTML = `<div class="card empty"><b>Bu sayfa gösterilemedi</b>Sayfayı yenileyin; sorun sürerse ekran görüntüsüyle bildirin. <span class="muted small">(${esc(err?.message ?? err)})</span></div>`; };
+  const y = scrollY; let out; try { out = pages[Y.page](view); } catch (err) { fail(err); }
+  Promise.resolve(out).catch(fail).then(() => { if (changed) { view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); scrollTo(0, 0); } else scrollTo(0, y); });
 }
 export async function init(host) {
   H = host; C.setShared(host.data);

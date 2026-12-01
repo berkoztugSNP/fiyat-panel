@@ -10,25 +10,29 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ic = (id) => `<svg class="ic"><use href="#${id}"/></svg>`;
 const PCOL = { 'Meta Ads': '--blue', 'Google Ads': '--pos', 'TikTok Ads': '--text' };
-const chip = (p) => `<span class="adm-p" style="--c:var(${PCOL[p] ?? '--brand-deep'})">${esc(p)}</span>`;
+const chip = (p) => `<span class="adm-p" style="--c:var(${Object.hasOwn(PCOL, p) ? PCOL[p] : '--accent'})">${esc(p)}</span>`;
+// Sunucunun kabul ettiği tarihler: gerçek bir takvim günü, 2000–2100 arası (aynı kural pazar-kayit.mjs'te de var)
+const okDay = (s) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(s ?? '') || s < '2000-01-01' || s > '2100-12-31') return false; const d = new Date(s + 'T00:00:00Z'); return !Number.isNaN(+d) && d.toISOString().slice(0, 10) === s; };
+const dayErr = (s) => (s < '2000' ? 'Tarih 2000 yılından önce olamaz.' : okDay(s) ? '' : 'Geçerli bir tarih seçin.');
 const MODES = [['month', 'Ay'], ['day', 'Gün'], ['range', 'Tarih aralığı']];
 const amt = (n) => n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
 let showAll = false;
 
 // Dönem açıklaması: [başlık, alt satır]
-function periodText(e) {
-  if (e.month) return [C.monthTR(e.month), e.month === C.todayTR().slice(0, 7) ? 'bu ay · bugüne kadarki günlere dağıtılır' : 'aylık · ayın günlerine eşit dağıtıldı'];
+function periodText(e, today = C.todayTR()) {
+  if (e.month) return [C.monthTR(e.month), e.month === today.slice(0, 7) ? 'bu ay · bugüne kadarki günlere dağıtılır' : 'aylık · ayın günlerine eşit dağıtıldı'];
   const to = e.to ?? e.from;
   if (to === e.from) return [dTR(e.from), 'günlük'];
   return [`${dTR(e.from)} – ${dTR(to)}`, `${C.dayCount({ from: e.from, to })} güne eşit dağıtıldı`];
 }
-const sorted = () => DB.adSpends().slice().sort((a, b) => { const x = C.spendSpan(a), y = C.spendSpan(b); return y.to.localeCompare(x.to) || y.from.localeCompare(x.from) || String(a.platform).localeCompare(String(b.platform), 'tr'); });
+// En yeni dönem en üstte. Bugünün tarihi ve her kaydın dönemi bir kez hesaplanır (kayıt sayısı artınca liste yavaşlamasın).
+const sorted = (today) => DB.adSpends().map((e) => [e, C.spendSpan(e, today)]).sort(([a, x], [b, y]) => String(y.to).localeCompare(String(x.to)) || String(y.from).localeCompare(String(x.from)) || String(a.platform).localeCompare(String(b.platform), 'tr')).map(([e]) => e);
 
 // Reklam Harcamaları sayfasındaki liste kartı
 export function spendCard() {
-  const all = sorted(), N = 8, list = showAll ? all : all.slice(0, N);
+  const today = C.todayTR(), all = sorted(today), N = 8, list = showAll ? all : all.slice(0, N);
   return `<div class="card adm"><div class="card-head"><div><h2>Elle girilen harcamalar</h2><p class="muted small">Elle girdiğiniz dönemde o platformun otomatik çekilen verisi yerine bu tutar kullanılır.</p></div><button class="btn small" type="button" data-adnew>${ic('i-plus')}<span>Ekle</span></button></div>
-    ${all.length ? `<div class="adm-list">${list.map((e) => { const [a, b] = periodText(e); return `<button type="button" class="adm-row" data-adedit="${esc(e.id)}" aria-label="${esc(e.platform)}, ${esc(a)}, ${esc(money(+e.amount, 0))}. Düzenle">${chip(e.platform)}<span class="adm-d"><span>${esc(a)}</span><small>${esc(b)}${e._pending ? ' · <em>yayınlanıyor</em>' : ''}</small></span><b class="num">${money(+e.amount, 0)}</b>${ic('i-chev')}</button>`; }).join('')}</div>
+    ${all.length ? `<div class="adm-list">${list.map((e) => { const [a, b] = periodText(e, today); return `<button type="button" class="adm-row" data-adedit="${esc(e.id)}" aria-label="${esc(e.platform)}, ${esc(a)}, ${esc(money(+e.amount, 0))}. Düzenle">${chip(e.platform)}<span class="adm-d"><span>${esc(a)}</span><small>${esc(b)}${e._pending ? ' · <em>yayınlanıyor</em>' : ''}</small></span><b class="num">${money(+e.amount, 0)}</b>${ic('i-chev')}</button>`; }).join('')}</div>
       ${all.length > N ? `<button type="button" class="btn ghost small adm-more" data-adall>${showAll ? 'Daha az göster' : `Tümünü göster (${all.length})`}</button>` : ''}`
     : `<p class="adm-empty">Henüz elle girilen harcama yok. Bağlı olmayan bir hesabın (ör. Meta Ads) harcamasını <b>Ekle</b> ile girebilirsiniz.</p>`}</div>`;
 }
@@ -58,9 +62,9 @@ export function openSpendSheet(H, id, done, preset = {}) {
     <div class="am-grp"><span class="am-lbl" id="amPL">Platform</span>${seg('p', PL, S.p, 'Platform')}
       <div class="am-other"${S.p === 'other' ? '' : ' hidden'}><input id="amPO" maxlength="40" autocomplete="off" list="amPOL" placeholder="Platform adı, ör. Pinterest Ads" value="${std ? '' : esc(p0)}" aria-label="Platform adı"><datalist id="amPOL">${custom.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div></div>
     <div class="am-grp"><span class="am-lbl">Dönem</span>${seg('m', MODES, S.mode, 'Dönem türü')}
-      <div class="am-when" data-when="month"${S.mode === 'month' ? '' : ' hidden'}><input type="month" id="amM" value="${e?.month ?? curM}" max="${curM}" aria-label="Ay"></div>
-      <div class="am-when" data-when="day"${S.mode === 'day' ? '' : ' hidden'}><input type="date" id="amD" value="${d0}" max="${today}" aria-label="Gün"></div>
-      <div class="am-when am-range" data-when="range"${S.mode === 'range' ? '' : ' hidden'}><input type="date" id="amF" value="${d0}" max="${today}" aria-label="Başlangıç tarihi"><span aria-hidden="true">–</span><input type="date" id="amT" value="${d1}" max="${today}" aria-label="Bitiş tarihi"></div></div>
+      <div class="am-when" data-when="month"${S.mode === 'month' ? '' : ' hidden'}><input type="month" id="amM" value="${e?.month ?? (e?.from ?? today).slice(0, 7)}" min="2000-01" max="${curM}" aria-label="Ay"></div>
+      <div class="am-when" data-when="day"${S.mode === 'day' ? '' : ' hidden'}><input type="date" id="amD" value="${d0}" min="2000-01-01" max="${today}" aria-label="Gün"></div>
+      <div class="am-when am-range" data-when="range"${S.mode === 'range' ? '' : ' hidden'}><input type="date" id="amF" value="${d0}" min="2000-01-01" max="${today}" aria-label="Başlangıç tarihi"><span aria-hidden="true">–</span><input type="date" id="amT" value="${d1}" min="2000-01-01" max="${today}" aria-label="Bitiş tarihi"></div></div>
     <div class="am-grp"><label class="am-lbl" for="amA">Harcama tutarı</label><div class="am-amt"><input id="amA" inputmode="decimal" autocomplete="off" placeholder="0" value="${e ? amt(+e.amount) : ''}"><span aria-hidden="true">₺</span></div></div>
     <p class="am-info" id="amInfo" aria-live="polite"></p>
   </form>`);
@@ -73,9 +77,10 @@ export function openSpendSheet(H, id, done, preset = {}) {
   function vals() {
     const p = S.p === 'other' ? $('#amPO').value.trim().replace(/\s+/g, ' ') : S.p;
     let per = null, err = '';
-    if (S.mode === 'month') { const m = $('#amM').value; if (!/^\d{4}-\d{2}$/.test(m)) err = 'Ayı seçin.'; else if (m > curM) err = 'Gelecekteki bir ay seçilemez.'; else per = { month: m }; }
-    else if (S.mode === 'day') { const d = $('#amD').value; if (!d) err = 'Günü seçin.'; else if (d > today) err = 'Gelecekteki bir gün seçilemez.'; else per = { from: d, to: d }; }
-    else { let f = $('#amF').value, t = $('#amT').value; if (!f || !t) err = 'Başlangıç ve bitiş tarihini seçin.'; else { if (f > t) [f, t] = [t, f]; if (t > today) err = 'Bitiş tarihi bugünden sonra olamaz.'; else if (C.dayCount({ from: f, to: t }) > 366) err = 'Tarih aralığı en çok bir yıl olabilir.'; else per = { from: f, to: t }; } }
+    if (S.mode === 'month') { const m = $('#amM').value; err = !m ? 'Ayı seçin.' : !/^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? 'Geçerli bir ay seçin.' : m < '2000-01' ? 'Ay 2000 yılından önce olamaz.' : m > curM ? 'Gelecekteki bir ay seçilemez.' : ''; if (!err) per = { month: m }; }
+    else if (S.mode === 'day') { const d = $('#amD').value; err = !d ? 'Günü seçin.' : d > today ? 'Gelecekteki bir gün seçilemez.' : dayErr(d); if (!err) per = { from: d, to: d }; }
+    else { let f = $('#amF').value, t = $('#amT').value; if (!f || !t) err = 'Başlangıç ve bitiş tarihini seçin.'; else { if (f > t) [f, t] = [t, f]; err = t > today ? 'Bitiş tarihi bugünden sonra olamaz.' : dayErr(f) || dayErr(t) || (C.dayCount({ from: f, to: t }) > 366 ? 'Tarih aralığı en çok bir yıl olabilir.' : ''); if (!err) per = { from: f, to: t }; } }
+    if (p && p in Object.prototype) err ||= 'Bu ad platform adı olarak kullanılamaz; başka bir ad yazın.'; // sunucu da kabul etmez
     return { p, per, err, a: parseNum(amA.value) };
   }
   // Tutarın nasıl dağıtılacağı, otomatik verinin yerine geçmesi ve aynı döneme düşen başka kayıtlar
@@ -94,17 +99,18 @@ export function openSpendSheet(H, id, done, preset = {}) {
     $('#amInfo').innerHTML = out.join(' ');
   }
   const pick = (sg, k) => $$('button', sg).forEach((b, i) => { const on = b.dataset.k === k; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; if (on) sg.style.setProperty('--i', i); });
+  let byArrow = false; // ok tuşlarıyla gezinirken odak grupta kalır; "Diğer" seçilince ad kutusuna yalnızca tıklamada geçilir
   form.addEventListener('click', (ev) => {
     const b = ev.target.closest('.am-seg button'); if (!b) return;
     const sg = b.parentElement, k = b.dataset.k; pick(sg, k);
-    if (sg.dataset.seg === 'p') { S.p = k; const o = $('.am-other', form); o.hidden = k !== 'other'; if (k === 'other') setTimeout(() => $('#amPO').focus(), 60); }
+    if (sg.dataset.seg === 'p') { S.p = k; const o = $('.am-other', form); o.hidden = k !== 'other'; if (k === 'other' && !byArrow) setTimeout(() => $('#amPO').focus(), 60); }
     else { S.mode = k; $$('.am-when', form).forEach((w) => (w.hidden = w.dataset.when !== k)); }
     info();
   });
   // Ok tuşlarıyla seçenekler arasında gezinme (radyo grubu gibi)
   form.addEventListener('keydown', (ev) => {
     const b = ev.target.closest?.('.am-seg button');
-    if (b && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(ev.key)) { ev.preventDefault(); const bs = $$('button', b.parentElement), i = bs.indexOf(b), j = ev.key === 'Home' ? 0 : ev.key === 'End' ? bs.length - 1 : (i + (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' ? -1 : 1) + bs.length) % bs.length; bs[j].click(); bs[j].focus(); return; }
+    if (b && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(ev.key)) { ev.preventDefault(); const bs = $$('button', b.parentElement), i = bs.indexOf(b), j = ev.key === 'Home' ? 0 : ev.key === 'End' ? bs.length - 1 : (i + (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' ? -1 : 1) + bs.length) % bs.length; byArrow = true; try { bs[j].click(); } finally { byArrow = false; } bs[j].focus(); return; }
     if (ev.key === 'Enter' && ev.target.matches?.('input')) { ev.preventDefault(); save(); }
   });
   form.addEventListener('input', info); form.addEventListener('change', info);

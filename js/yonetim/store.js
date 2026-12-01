@@ -128,8 +128,10 @@ export async function exportAll() { return { app: 'sina-yonetim', version: VERSI
 export async function importAll(json) {
   if (json?.app !== 'sina-yonetim') throw new Error('Bu dosya bir Yönetim Paneli yedeği değil.');
   if (SH) return submit({ t: 'expense.batch', data: { items: (json.expenses ?? []).map(slim).filter((e) => e.id && e.category && e.month && e.amount > 0) } }); // ortak kipte yedekteki giderler ortak kayda eklenir
+  const keep = D.ads.filter(isSpend); // elle girilen reklam harcamaları gider yedeğiyle silinmez (yedekte aynı kayıt varsa yedekteki kullanılır)
   await tx(['orders', 'ads', 'expenses', 'meta', 'audit'], 'readwrite', (t) => {
     for (const s of ['orders', 'ads', 'expenses']) { const os = t.objectStore(s); os.clear(); for (const r of json[s] ?? []) os.put(r); }
+    const ads = t.objectStore('ads'), had = new Set((json.ads ?? []).map((r) => r?.id)); for (const r of keep) if (!had.has(r.id)) ads.put(r);
     const m = t.objectStore('meta'); m.clear(); for (const [k, v] of Object.entries(json.meta ?? {})) m.put({ k, v });
     t.objectStore('audit').add({ at: new Date().toISOString(), by: D.user, store: '*', id: null, changed: ['yedekten geri yükleme'], note: json.exportedAt });
   });

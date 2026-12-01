@@ -91,7 +91,7 @@ let manC = null;
 function manualByPlatform() {
   const list = adSpends(), today = todayTR();
   if (manC && manC.list === list && manC.today === today) return manC.out;
-  const out = {};
+  const out = Object.create(null); // platform adı serbest metindir ("constructor" gibi adlar nesnenin kendi alanlarıyla çakışmasın)
   for (const e of list ?? []) {
     const amount = +e?.amount; if (!e?.platform || !(amount > 0)) continue;
     const sp = spendSpan(e, today); if (!sp.from || !sp.to || sp.from > sp.to || sp.spread.from > sp.spread.to || dayCount(sp) > 400) continue;
@@ -117,7 +117,7 @@ export function adSeries() {
 }
 export function adsIn(r) {
   const series = adSeries().map((s) => ({ ...s, total: sum(Object.entries(s.days).filter(([d]) => inR(d, r)), (x) => x[1]) }));
-  const by = {};
+  const by = Object.create(null);
   for (const s of series) { const b = (by[s.platform] ??= { platform: s.platform, total: 0, auto: 0, manual: 0, hasAuto: false }); b.total += s.total; if (s.manual) b.manual += s.total; else { b.auto += s.total; b.hasAuto = true; } }
   const byPlatform = Object.values(by).sort((a, b) => pOrder(a.platform) - pOrder(b.platform) || a.platform.localeCompare(b.platform, 'tr'));
   return { series, byPlatform, google: by['Google Ads']?.total ?? 0, meta: by['Meta Ads']?.total ?? 0, total: sum(series, (s) => s.total) };
@@ -126,7 +126,7 @@ export function adsIn(r) {
 export const expMonth = (e) => e.month ?? e.date?.slice(0, 7) ?? null;
 export const expAmount = (e) => e.amount ?? e.net ?? e.gross ?? 0;
 export function expensesIn(r) {
-  const by = {}; let total = 0;
+  const by = Object.create(null); let total = 0;
   for (const e of D.expenses) {
     const ym = expMonth(e); if (!ym) continue;
     const [y, m] = ym.split('-').map(Number), last = new Date(y, m, 0).getDate(), a = `${ym}-01`, b = `${ym}-${pad(last)}`;
