@@ -18,13 +18,17 @@ const sum = (a, f) => a.reduce((t, x) => t + (f(x) || 0), 0);
 // Bir ayın tüm rakamları: tek hesap yeri (ekran ve PDF aynı sonucu kullanır)
 export function monthReport(ym, rate) {
   const today = C.todayTR(), r = { from: ym + '-01', to: monthEnd(ym) }, o = C.ordersIn(r), live = o.rows.filter((x) => !x.r), ret = o.rows.filter((x) => x.r);
-  const ads = C.adsIn(r), metaRows = ads.series.filter((s) => s.platform === 'Meta Ads').map((s) => ({ label: s.label, total: s.total }));
+  // Reklam satırları: otomatik bağlı her hesap (bu ay 0 olsa da) ve bu ay elle girilen her platform; hiç verisi olmayan Google ve Meta "veri yok" yazar
+  const ads = C.adsIn(r), ORD = (p) => (p === 'Google Ads' ? 0 : p === 'Meta Ads' ? 1 : 2);
+  const adRows = ads.series.filter((s) => s.auto || s.total > 0).map((s) => ({ label: s.label, platform: s.platform, total: s.total }));
+  for (const p of ['Google Ads', 'Meta Ads']) if (!adRows.some((x) => x.platform === p)) adRows.push({ label: p, platform: p, total: null });
+  adRows.sort((a, b) => ORD(a.platform) - ORD(b.platform));
   const byCat = {}; for (const e of D.expenses) if (C.expMonth(e) === ym) { const k = e.category || 'Diğer giderler'; byCat[k] = (byCat[k] ?? 0) + C.expAmount(e); }
   const exps = Object.entries(byCat).map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total), expTotal = sum(exps, (e) => e.total);
   const lab = live.filter((x) => x.k && D.labels[x.k] > 0), barkod = sum(lab, (x) => D.labels[x.k]), third = barkod / 3, cost = rate ? third * rate : null, labIncome = sum(lab, (x) => x.a);
   const income = sum(o.rows, (x) => x.a), total = ads.total + expTotal + (cost ?? 0), profit = income - total;
   return { ym, r, open: r.to > today, dated: o.dated, orderCount: live.length, returnCount: ret.length, income,
-    ads: { google: ads.google, meta: ads.meta, metaRows, total: ads.total, metaLinked: metaRows.length > 0, googleLinked: ads.series.some((s) => s.platform === 'Google Ads') }, exps, expTotal,
+    ads: { google: ads.google, meta: ads.meta, rows: adRows, total: ads.total, metaKnown: adRows.some((x) => x.platform === 'Meta Ads' && x.total != null), googleKnown: adRows.some((x) => x.platform === 'Google Ads' && x.total != null) }, exps, expTotal,
     // Ürün kârlılığı: reklam ve giderler hariç; yalnızca etiketi girilen siparişler
     prod: { count: lab.length, missing: live.length - lab.length, barkod, third, rate, cost, income: labIncome, profit: cost == null ? null : labIncome - cost, pct: cost ? ((labIncome - cost) / cost) * 100 : null },
     afterCost: income - (cost ?? 0), total, profit, margin: income ? (profit / income) * 100 : null };
@@ -42,12 +46,12 @@ const pctS = (v) => (v < 0 ? '−' : '') + pct(Math.abs(v));
 const warnings = (R) => [
   R.prod.missing > 0 ? `${R.orderCount} siparişin ${R.prod.missing} tanesinde barkod etiket girilmemiş. Ürün maliyeti yalnızca etiketi girilen ${R.prod.count} siparişi kapsadığı için net kâr olduğundan yüksek görünür.` : '',
   !R.prod.rate && R.prod.count ? 'Dolar kuru alınamadı; ürün maliyeti hesaba katılmadı.' : '',
-  !R.ads.metaLinked ? 'Meta Ads henüz bağlı değil; Meta reklam harcaması rapora dahil değildir.' : '',
-  !R.ads.googleLinked ? 'Google Ads verisi bağlı değil; Google reklam harcaması rapora dahil değildir.' : '',
+  !R.ads.metaKnown ? `${C.monthTR(R.ym)} için Meta Ads harcaması yok: hesap bağlı değil ve elle de girilmemiş. Reklam Harcamaları sayfasından elle girilebilir.` : '',
+  !R.ads.googleKnown ? `${C.monthTR(R.ym)} için Google Ads harcaması yok: veri bağlı değil ve elle de girilmemiş.` : '',
   R.open ? `${C.monthTR(R.ym)} henüz bitmedi; rakamlar ${dTR(C.todayTR())} itibarıyladır.` : '',
   !R.dated ? 'Sipariş tablosunda tarih sütunu bulunamadı; gelir tüm siparişleri kapsar.' : '',
 ].filter(Boolean);
-const adLines = (R) => [['Google Ads', R.ads.googleLinked ? R.ads.google : null], ...(R.ads.metaRows.length ? R.ads.metaRows.map((x) => [x.label, x.total]) : [['Meta Ads', null]])];
+const adLines = (R) => R.ads.rows.map((x) => [x.label, x.total]);
 
 export function render(view, { H, F, rerender, signal, ic }) {
   const list = months(), ym = (F.rMonth = list.includes(F.rMonth) ? F.rMonth : list[0]), rate = kurCalc(), R = monthReport(ym, rate), P = R.prod, W = warnings(R), col = (v) => `var(--${v < 0 ? 'neg' : 'pos'})`;
@@ -69,7 +73,7 @@ export function render(view, { H, F, rerender, signal, ic }) {
       ${step('−', 'Ürün maliyeti', P.cost == null ? '—' : money(P.cost), P.count ? `${P.count} ürün · ${bk(P.barkod)} ÷ 3 × ${rate ? kurFmt(rate) : '—'}` : 'barkod etiket girilmemiş',
         `<div class="st-kv">${kv('Barkod etiketi girilen ürün', `${P.count} adet`)}${kv('Toplam barkod', bk(P.barkod))}${kv('Toplam barkod ÷ 3', n0(P.third, 2) + ' $')}${kv(kurManual() ? 'Dolar kuru (elle belirlenen)' : 'Dolar kuru (canlı)', rate ? kurFmt(rate) + ' ₺' : 'alınamadı')}${kv('Ürün maliyeti', P.cost == null ? '—' : money(P.cost))}</div>`)}
       ${step('=', 'Hesaba gelen − ürün maliyeti', sign(R.afterCost), 'reklam ve giderler öncesi kalan', '', 'sub')}
-      ${step('−', 'Reklam', money(R.ads.total), adLines(R).map(([l, v]) => `${esc(l)}${v == null ? ' bağlı değil' : ''}`).join(' · '), `<div class="st-kv">${adLines(R).map(([l, v]) => kv(esc(l), v == null ? '<span class="muted">bağlı değil</span>' : money(v))).join('')}</div>`)}
+      ${step('−', 'Reklam', money(R.ads.total), adLines(R).map(([l, v]) => `${esc(l)}${v == null ? ' veri yok' : ''}`).join(' · '), `<div class="st-kv">${adLines(R).map(([l, v]) => kv(esc(l), v == null ? '<span class="muted">veri yok</span>' : money(v))).join('')}</div>`)}
       ${step('−', 'Giderler', money(R.expTotal), R.exps.length ? `${R.exps.length} kalem` : 'bu ay için gider girilmemiş', R.exps.length ? `<div class="st-kv">${R.exps.map((e) => kv(esc(e.category), money(e.total))).join('')}</div>` : '')}
       ${step('=', 'Net ' + (R.profit < 0 ? 'zarar' : 'kâr'), `<span style="color:${col(R.profit)}">${sign(R.profit)}</span>`, R.margin == null ? '' : `hesaba gelenin ${pctS(R.margin)} kadarı`, '', 'tot')}</div>
     <div class="card rp-st"><h3>Ürün kârlılığı <small>yalnızca barkod etiketi girilen ${P.count} ürün · reklam ve giderler hariç</small></h3>
@@ -112,11 +116,11 @@ export async function buildDoc(R, fx, user, logo) {
       row('Ürün maliyeti', tl(P.cost), `${n0(P.third, 2)} USD × ${kurFmt(fx.sell)}`, { bold: true }), row('Bu ürünlerde hesaba gelen', tl(P.income))]),
     band('ÜRÜN KÂRI', P.pct == null ? '' : `maliyetin üzerine ${pc(P.pct)} kâr`, sgn(P.profit ?? 0), INK),
     h('2', 'Giderler', `reklam harcamaları ve ${month} giderleri`),
-    rows([...adLines(R).map(([l, v]) => row(l, v == null ? 'bağlı değil' : tl(v))), ...(R.exps.length ? R.exps.map((e) => row(e.category, tl(e.total))) : [row('Bu ay için gider girilmemiş', '—', '', { color: MUTE })]), row('Reklam ve giderler toplamı', tl(R.ads.total + R.expTotal), '', { bold: true })]),
+    rows([...adLines(R).map(([l, v]) => row(l, v == null ? 'veri yok' : tl(v))), ...(R.exps.length ? R.exps.map((e) => row(e.category, tl(e.total))) : [row('Bu ay için gider girilmemiş', '—', '', { color: MUTE })]), row('Reklam ve giderler toplamı', tl(R.ads.total + R.expTotal), '', { bold: true })]),
     { unbreakable: true, stack: [h('3', 'Sonuç', month),
       rows([row('Gelir · hesaba gelen toplam', tl(R.income)), row('Ürün maliyeti', '− ' + tl(P.cost ?? 0), '', { color: MUTE }), row('Hesaba gelen − ürün maliyeti', sgn(R.afterCost), 'reklam ve giderler öncesi kalan', { bold: true }), row('Reklam', '− ' + tl(R.ads.total), '', { color: MUTE }), row('Giderler', '− ' + tl(R.expTotal), '', { color: MUTE })]),
       band('NET ' + (R.profit < 0 ? 'ZARAR' : 'KÂR'), R.margin == null ? '' : `gelirin ${pc(R.margin)} kadarı`, sgn(R.profit), tone(R.profit))] },
-    { text: 'Gelir, sipariş tablosundaki "hesaba gelen" tutarların toplamıdır (iade satırlarının tutarı dahil). Ürün maliyeti = toplam barkod ÷ 3 × dolar kuru. Ürün kârı yalnızca barkod etiketi girilen siparişler üzerinden hesaplanır. Net kâr = hesaba gelen − ürün maliyeti − reklam − giderler. Reklam harcaması tıklama maliyetidir; fatura tutarından farklı olabilir.', fontSize: 7, color: MUTE, margin: [0, 9, 0, 0], lineHeight: 1.2 },
+    { text: 'Gelir, sipariş tablosundaki "hesaba gelen" tutarların toplamıdır (iade satırlarının tutarı dahil). Ürün maliyeti = toplam barkod ÷ 3 × dolar kuru. Ürün kârı yalnızca barkod etiketi girilen siparişler üzerinden hesaplanır. Net kâr = hesaba gelen − ürün maliyeti − reklam − giderler. Otomatik çekilen Google Ads harcaması tıklama maliyetidir; fatura tutarından farklı olabilir. Elle girilen reklam harcamaları girildiği gibi alınır; elle girilen dönemde o platformun otomatik verisi kullanılmaz.', fontSize: 7, color: MUTE, margin: [0, 9, 0, 0], lineHeight: 1.2 },
   ];
   return { pageSize: 'A4', pageMargins: [40, 98, 40, 40],
     header: { margin: [40, 28, 40, 0], stack: [{ columns: [{ stack: [{ text: month, fontSize: 22, bold: true, color: INK }, { text: `Aylık Gelir · Gider Raporu   ·   ${dTR(R.r.from)} – ${dTR(R.r.to)}`, fontSize: 9, color: MUTE, margin: [0, 3, 0, 0] }] }, { image: logo, width: 96, alignment: 'right', margin: [0, 6, 0, 0] }] }, { canvas: [{ type: 'line', x1: 0, y1: 10, x2: 515, y2: 10, lineWidth: 0.8, lineColor: HAIR }] }] },

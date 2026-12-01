@@ -5,6 +5,7 @@ import * as C from './calc.js';
 import { initKur, kurCalc } from './kur.js';
 import { kurWidget, bindKurWidget } from './kurw.js';
 import * as RP from './rapor.js';
+import * as HM from './harcama.js';
 import { initHesap } from './hesap.js';
 import { money, pct, num, dTR, parseNum, X } from './calc.js';
 
@@ -20,7 +21,7 @@ try { Object.assign(Y, JSON.parse(sessionStorage.getItem('sp_y') ?? '{}')); } ca
 const save = () => { try { sessionStorage.setItem('sp_y', JSON.stringify({ preset: Y.preset, custom: Y.custom, compare: Y.compare, cmpCustom: Y.cmpCustom })); } catch {} };
 const range = () => C.rangeOf(Y.preset, Y.custom);
 
-export const TITLES = { genel: ['Genel Bakış', 'Hesaba gelen, reklam harcaması ve giderler'], siparisler: ['Siparişler', 'Sipariş tablosundan otomatik gelir'], reklam: ['Reklam Harcamaları', 'Google Ads ve Meta Ads; otomatik çekilir'], giderler: ['Giderler', 'Aylık giderler'], raporlar: ['Raporlar', 'Aylık gelir, gider ve kâr; PDF olarak indirilebilir'], ayarlar: ['Ayarlar', 'Bağlantılar, bütçe ve yedek'] };
+export const TITLES = { genel: ['Genel Bakış', 'Hesaba gelen, reklam harcaması ve giderler'], siparisler: ['Siparişler', 'Sipariş tablosundan otomatik gelir'], reklam: ['Reklam Harcamaları', 'Otomatik çekilir ya da elle girilir'], giderler: ['Giderler', 'Aylık giderler'], raporlar: ['Raporlar', 'Aylık gelir, gider ve kâr; PDF olarak indirilebilir'], ayarlar: ['Ayarlar', 'Bağlantılar, bütçe ve yedek'] };
 const TABS = ['genel', 'siparisler', 'reklam', 'giderler', 'more'];
 
 /* ---------- Ortak parçalar ---------- */
@@ -48,15 +49,15 @@ const mrow = (label, value, cls = '', sub = '') => `<div class="mrow ${cls}"><sp
 const download = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
 const chartBase = (extra = {}) => ({ maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } }, y: { grid: { color: () => H.cssv('--hairline') }, border: { display: false }, ticks: { callback: (v) => (Math.abs(v) >= 1000 ? (v / 1000).toLocaleString('tr-TR') + ' B' : v), maxTicksLimit: 5 } } }, ...extra });
 const when = (at) => (at ? new Date(at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
-const SER = ['--blue', '--brand-deep', '--dd', '--text-3'], MCL = ['c2', 'acc', 'c3', 'c4'];
+const SER = ['--blue', '--brand-deep', '--dd', '--text-3', '--atasay', '--lizay'], MCL = ['c2', 'acc', 'c3', 'c4', 'c5', 'c6'];
 const xf = (v) => (v == null ? '—' : v.toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + 'x');
 // Bağlantı durumu: [ad, durum etiketi, açıklama]
 function sources() {
-  const o = X.orders, g = X.ads?.google, m = X.ads?.meta, tag = (ok, err) => (err ? '<span class="tag neg">Hata</span>' : ok ? '<span class="tag pos">Bağlı</span>' : '<span class="tag warn">Bağlı değil</span>');
+  const o = X.orders, g = X.ads?.google, m = X.ads?.meta, nm = (p) => DB.adSpends().filter((x) => x.platform === p).length, man = (p) => `Hesap bağlı değil; harcama Reklam Harcamaları sayfasından elle giriliyor (${nm(p)} kayıt).`, tag = (ok, err, p) => (!ok && !err && p && nm(p) ? '<span class="tag acc">Elle</span>' : null) ?? (err ? '<span class="tag neg">Hata</span>' : ok ? '<span class="tag pos">Bağlı</span>' : '<span class="tag warn">Bağlı değil</span>');
   return [
     ['Sipariş tablosu', tag(o?.rows, o?.error), o?.rows ? `${num(o.rows.length)} satır · son çekim ${when(o.at)}${o.error ? ` · son deneme başarısız: ${esc(o.error)}` : ''}` : esc(o?.error ?? 'Sipariş Excel bağlantısı henüz tanımlanmadı.')],
-    ['Meta Ads', tag(m?.accounts, m?.error), m?.accounts ? `${Object.values(m.accounts).map((a) => esc(a.label)).join(', ')} · son çekim ${when(m.at)}${m.error ? ` · ${esc(m.error)}` : ''}` : 'Meta erişim anahtarı henüz tanımlanmadı.'],
-    ['Google Ads', tag(g?.days && Object.keys(g.days).length, g?.error), g?.days && Object.keys(g.days).length ? `${num(Object.keys(g.days).length)} gün · son çekim ${when(g.at)}${g.error ? ` · ${esc(g.error)}` : ''}` : esc(g?.error ?? 'Google Ads tablosu henüz tanımlanmadı.')],
+    ['Meta Ads', tag(m?.accounts, m?.error, 'Meta Ads'), m?.accounts ? `${Object.values(m.accounts).map((a) => esc(a.label)).join(', ')} · son çekim ${when(m.at)}${m.error ? ` · ${esc(m.error)}` : ''}` : nm('Meta Ads') ? man('Meta Ads') : 'Meta erişim anahtarı henüz tanımlanmadı. Harcama, Reklam Harcamaları sayfasından elle de girilebilir.'],
+    ['Google Ads', tag(g?.days && Object.keys(g.days).length, g?.error, 'Google Ads'), g?.days && Object.keys(g.days).length ? `${num(Object.keys(g.days).length)} gün · son çekim ${when(g.at)}${g.error ? ` · ${esc(g.error)}` : ''}` : nm('Google Ads') && !g?.error ? man('Google Ads') : esc(g?.error ?? 'Google Ads tablosu henüz tanımlanmadı.')],
   ];
 }
 const refreshBtn = () => `<button class="btn" data-refresh${H.publish ? '' : ' disabled'} title="Sipariş tablosunu ve reklam harcamalarını yeniden çeker">Şimdi çek</button>`;
@@ -79,7 +80,7 @@ const pages = {
     if (!X.orders?.rows && !series.length && !D.expenses.length) {
       view.innerHTML = `<div class="steps">
         <div class="step">${ic('i-bag')}<h2>Sipariş tablosu</h2><p>Sipariş Excel'inizin paylaşım bağlantısı tanımlandığında müşteri adı, hesaba gelen tutar ve iade bilgisi her gün kendiliğinden çekilir.</p><a class="btn primary" href="#/y/ayarlar">Bağlantılar</a></div>
-        <div class="step">${ic('i-mega')}<h2>Reklam harcamaları</h2><p>Google Ads ve Meta Ads harcamaları hesaplar bağlandığında günlük olarak otomatik gelir; tarih aralığı seçerek görüntülenir.</p><a class="btn" href="#/y/ayarlar">Bağlantılar</a></div>
+        <div class="step">${ic('i-mega')}<h2>Reklam harcamaları</h2><p>Google Ads ve Meta Ads harcamaları hesaplar bağlandığında günlük olarak otomatik gelir; bağlı olmayan hesabın harcaması elle de girilebilir.</p><a class="btn" href="#/y/reklam">Harcama gir</a></div>
         <div class="step">${ic('i-wallet')}<h2>Giderler</h2><p>Ay seçip tutarı yazmanız yeterli.</p><a class="btn" href="#/y/giderler">Gider ekle</a></div></div>
         <div class="note">Henüz bağlı bir veri kaynağı yok; bu yüzden hiçbir rakam gösterilmiyor.</div>`;
       return;
@@ -90,7 +91,7 @@ const pages = {
       ${X.orders?.rows && !S.dated ? `<div class="note warn">Sipariş tablosunda tarih sütunu bulunamadı; sipariş rakamları seçilen dönemi değil <b>tablonun tamamını</b> gösteriyor. Reklam ve giderler seçilen döneme aittir.</div>` : ''}${curWarn(series)}
       <div class="hero">
         <div class="lead"><div class="h-l">Hesaba gelen ${delta(S.income, pv('income'))}</div><div class="h-v">${X.orders?.rows ? money(S.income, 0) : '—'}</div><div class="h-s">${X.orders?.rows ? `${num(S.orderCount)} sipariş · ortalama ${money(S.avg, 0)}${S.returnCount ? ` · ${S.returnCount} iade` : ''}` : 'Sipariş tablosu bağlı değil'}</div>${was('income', X.orders?.rows)}</div>
-        <div><div class="h-l">Reklam harcaması ${delta(S.ads.total, pv('ads'), true)}</div><div class="h-v">${series.length ? money(S.ads.total, 0) : '—'}</div><div class="h-s">${series.length ? `Google Ads ${money(S.ads.google, 0)} · Meta Ads ${money(S.ads.meta, 0)}` : 'Reklam hesapları bağlı değil'}</div>${was('ads', series.length)}</div>
+        <div><div class="h-l">Reklam harcaması ${delta(S.ads.total, pv('ads'), true)}</div><div class="h-v">${series.length ? money(S.ads.total, 0) : '—'}</div><div class="h-s">${series.length ? [...new Set(['Google Ads', 'Meta Ads', ...S.ads.byPlatform.map((b) => b.platform)])].map((p) => `${esc(p)} ${money(S.ads.byPlatform.find((b) => b.platform === p)?.total ?? 0, 0)}`).join(' · ') : 'Reklam verisi yok'}</div>${was('ads', series.length)}</div>
         <div><div class="h-l">Kalan ${delta(S.left, pv('left'))}</div><div class="h-v" style="color:${S.left < 0 ? 'var(--neg)' : 'inherit'}">${X.orders?.rows ? money(S.left, 0) : '—'}</div><div class="h-s">Hesaba gelen − reklam − giderler · ürün maliyeti dahil değil</div>${was('left', X.orders?.rows)}</div>
       </div>
       <div class="grid g3">
@@ -172,25 +173,32 @@ const pages = {
   },
 
   reklam(view) {
-    const r = range(), A = C.adsIn(r), series = A.series;
-    if (!series.length) { view.innerHTML = `<div class="card empty"><b>Reklam hesapları bağlı değil</b>Google Ads ve Meta Ads bağlandığında harcamalar her gün kendiliğinden çekilir ve tarih aralığına göre burada görünür.<div style="margin-top:12px"><a class="btn primary" href="#/y/ayarlar">Bağlantılar</a></div></div>`; return; }
+    const r = range(), A = C.adsIn(r), series = A.series, P = (p) => A.byPlatform.find((x) => x.platform === p), re = () => route('reklam');
+    const addBtn = `<button type="button" class="btn primary" data-adnew>${ic('i-plus')}<span>Harcama gir</span></button>`;
+    if (!series.length) {
+      view.innerHTML = `<div class="card empty"><b>Henüz reklam harcaması yok</b>Google Ads ve Meta Ads bağlandığında harcamalar her gün kendiliğinden çekilir ve tarih aralığına göre burada görünür. Beklemeden harcamayı elle de girebilirsiniz.<div class="empty-act">${addBtn}<a class="btn" href="#/y/ayarlar">Bağlantılar</a></div></div>`;
+      HM.bindSpend(view, H, re, abort(true)); return;
+    }
+    // Platform kutusunun alt satırı: payı ve verinin nereden geldiği (otomatik çekim ya da elle giriş)
+    const src = (p, at) => { const b = P(p); if (!b) return `veri yok · <a href="#" data-adnew data-p="${p}">elle gir</a>`; return `${A.total ? pct((b.total / A.total) * 100, 0) + ' pay' : '—'} · ${b.manual > 0 && b.auto > 0 ? 'otomatik + elle girilen' : b.manual > 0 ? 'elle girildi' : b.hasAuto ? 'son çekim ' + when(at) : 'bu dönemde veri yok'}`; };
     const budget = +D.meta.adBudget || 0, M = C.adsIn(C.rangeOf('month')).total, used = budget ? (M / budget) * 100 : null;
     const ds = C.dailySeries(r), rows = ds.days.map((d, i) => ({ d, v: ds.ads.map((s) => s.data[i]) })).filter((x) => x.v.some(Boolean)).reverse();
     const errs = [X.ads?.meta?.error, X.ads?.google?.error].filter(Boolean);
-    view.innerHTML = `${rangeBar(refreshBtn())}${curWarn(series)}
+    view.innerHTML = `${rangeBar(addBtn + refreshBtn())}${curWarn(series)}
       ${errs.length ? `<div class="note warn">Son çekimde sorun oldu: ${errs.map(esc).join(' · ')}. Görünen rakamlar bir önceki başarılı çekime aittir.</div>` : ''}
       <div class="hero">
         <div class="lead"><div class="h-l">Toplam reklam harcaması</div><div class="h-v">${money(A.total, 0)}</div><div class="h-s">${dTR(r.from)} – ${dTR(r.to)} · günlük ortalama ${money(A.total / C.dayCount(r), 0)}</div></div>
-        <div><div class="h-l">Google Ads</div><div class="h-v">${money(A.google, 0)}</div><div class="h-s">${A.total ? pct((A.google / A.total) * 100, 0) + ' pay' : '—'} · son çekim ${when(X.ads?.google?.at)}</div></div>
-        <div><div class="h-l">Meta Ads</div><div class="h-v">${money(A.meta, 0)}</div><div class="h-s">${A.total ? pct((A.meta / A.total) * 100, 0) + ' pay' : '—'} · son çekim ${when(X.ads?.meta?.at)}</div></div>
+        <div><div class="h-l">Google Ads</div><div class="h-v">${P('Google Ads') ? money(A.google, 0) : '—'}</div><div class="h-s">${src('Google Ads', X.ads?.google?.at)}</div></div>
+        <div><div class="h-l">Meta Ads</div><div class="h-v">${P('Meta Ads') ? money(A.meta, 0) : '—'}</div><div class="h-s">${src('Meta Ads', X.ads?.meta?.at)}</div></div>
       </div>
       <div class="grid g2 g12">
         <div class="mgroup"><h3>Hesaba göre</h3><div class="dist" style="padding-bottom:12px">${series.map((s, i) => `<div class="dist-row"><span>${esc(s.label)}</span><b>${money(s.total, 0)}</b><div class="meter"><i class="${MCL[i % MCL.length]}" style="width:${A.total ? (s.total / A.total) * 100 : 0}%"></i></div></div>`).join('')}</div>
           ${mrow('Bu ayın bütçesi', budget ? `${pct(used, 0)}` : '—', '', budget ? `${money(M, 0)} / ${money(budget, 0)}${used > 100 ? ' · aşıldı' : ''}` : 'Ayarlar\'dan tanımlanabilir')}</div>
         <div class="card"><div class="card-head"><div><h2>Günlük harcama</h2></div>${legend(series)}</div><div class="chart-box" style="height:280px"><canvas id="yc3" role="img" aria-label="Günlük reklam harcaması grafiği"></canvas></div></div>
       </div>
+      ${HM.spendCard()}
       ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Tarih</th>${series.map((s) => `<th class="r">${esc(s.label)}</th>`).join('')}<th class="r">Toplam</th></tr></thead><tbody>${rows.slice(0, 400).map((x) => `<tr><td class="num">${dTR(x.d)}</td>${x.v.map((v) => `<td class="r num">${v ? money(v) : '—'}</td>`).join('')}<td class="r num"><b>${money(x.v.reduce((t, v) => t + v, 0))}</b></td></tr>`).join('')}</tbody></table></div>` : `<div class="card empty"><b>Bu dönemde harcama yok</b>Dönemi genişletmeyi deneyin.</div>`}`;
-    bindRange(view, () => route('reklam')); bindRefresh(view); adChart($('#yc3'), ds);
+    bindRange(view, re); bindRefresh(view); adChart($('#yc3'), ds); HM.bindSpend(view, H, re, abort(true));
   },
 
   raporlar(view) { RP.render(view, { H, F, ic, rerender: () => route('raporlar'), signal: abort(true) }); },
@@ -239,7 +247,7 @@ const pages = {
           <div class="bar" style="margin-top:var(--s4)"><button class="btn primary" id="bkOut">Yedek indir</button><label class="btn" for="bkIn">Yedekten geri yükle</label><input id="bkIn" type="file" accept="application/json,.json" hidden></div></div>
       </div>
       <div class="card"><div class="card-head"><div><h2>Kayıt geçmişi</h2><p class="muted small">Bu tarayıcıda yapılan son 40 değişiklik</p></div></div>
-        ${log.length ? `<div class="tbl-wrap"><table><thead><tr><th>Zaman</th><th>Kullanıcı</th><th>Alan</th><th>Değişiklik</th></tr></thead><tbody>${log.map((l) => `<tr><td class="num">${when(l.at)}</td><td>${esc(l.by)}</td><td>${esc({ expenses: 'Gider', meta: 'Ayar', '*': 'Tümü' }[l.store] ?? l.store)}</td><td>${esc((l.changed ?? []).join(', '))}${l.note ? ` <span class="muted">· ${esc(l.note)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Henüz kayıt yok.</div>'}</div>`;
+        ${log.length ? `<div class="tbl-wrap"><table><thead><tr><th>Zaman</th><th>Kullanıcı</th><th>Alan</th><th>Değişiklik</th></tr></thead><tbody>${log.map((l) => `<tr><td class="num">${when(l.at)}</td><td>${esc(l.by)}</td><td>${esc({ expenses: 'Gider', ads: 'Reklam harcaması', meta: 'Ayar', '*': 'Tümü' }[l.store] ?? l.store)}</td><td>${esc((l.changed ?? []).join(', '))}${l.note ? ` <span class="muted">· ${esc(l.note)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Henüz kayıt yok.</div>'}</div>`;
     bindRefresh(view);
     $('#sSave').onclick = async () => { await DB.setMeta('adBudget', parseNum($('#sBud').value)); H.toast('Bütçe kaydedildi'); };
     $('#bkOut').onclick = async () => download(`sina-yonetim-yedek-${C.todayTR()}.json`, new Blob([JSON.stringify(await DB.exportAll())], { type: 'application/json' }));
@@ -280,12 +288,12 @@ export function route(name) {
 }
 export async function init(host) {
   H = host; C.setShared(host.data);
-  if (!D.ready) await DB.init(host.user, { publish: host.publish, generatedAt: host.generatedAt, expenses: host.data?.expenses, settings: host.data?.settings, labels: host.data?.labels });
+  if (!D.ready) await DB.init(host.user, { publish: host.publish, generatedAt: host.generatedAt, expenses: host.data?.expenses, settings: host.data?.settings, labels: host.data?.labels, adsManual: host.data?.adsManual });
   DB.subscribe(() => { const typing = document.activeElement?.matches?.('#view input:not([type=search]), #view textarea'); if (document.documentElement.dataset.app === 'y' && !document.querySelector('#drawer.open') && !typing) route(Y.page); else Y.dirty = true; }); // kutuya yazarken tablo yeniden çizilmez
   document.addEventListener('focusout', () => setTimeout(() => { if (Y.dirty && document.documentElement.dataset.app === 'y' && !document.querySelector('#drawer.open') && !document.activeElement?.matches?.('#view input:not([type=search]), #view textarea')) { Y.dirty = false; route(Y.page); } }, 150));
   $('#moreBtnY').onclick = () => H.openLayer($('#moreY'));
   initKur(); initHesap();
 }
 // Yeni veri paketi yayınlandığında (başka kullanıcının kaydı, saatlik güncelleme) çağrılır
-export function refresh(data, generatedAt) { if (!H) return; H.data = data; C.setShared(data); if (DB.isShared()) DB.refreshShared({ generatedAt, expenses: data?.expenses, settings: data?.settings, labels: data?.labels }); else if (document.documentElement.dataset.app === 'y') route(Y.page); }
+export function refresh(data, generatedAt) { if (!H) return; H.data = data; C.setShared(data); if (DB.isShared()) DB.refreshShared({ generatedAt, expenses: data?.expenses, settings: data?.settings, labels: data?.labels, adsManual: data?.adsManual }); else if (document.documentElement.dataset.app === 'y') route(Y.page); }
 export const refreshIfDirty = () => { if (Y.dirty && document.documentElement.dataset.app === 'y') { Y.dirty = false; route(Y.page); } };

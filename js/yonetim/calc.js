@@ -1,5 +1,5 @@
 // Yönetim Paneli hesaplamaları: tüm ekranlar aynı sayıları buradan alır (tek doğruluk kaynağı).
-import { D } from './store.js';
+import { D, adSpends } from './store.js';
 
 /* ---------- Biçimler ---------- */
 export const money = (n, dec = 2) => (n == null || Number.isNaN(n) ? '—' : n.toLocaleString('tr-TR', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + ' ₺');
@@ -75,16 +75,52 @@ export function ordersIn(r) {
   const all = X.orders?.rows ?? [], dated = !!X.orders?.hasDate;
   return { dated, rows: dated ? all.filter((o) => inR(o.d, r)) : all, undated: dated ? all.filter((o) => !o.d).length : 0 };
 }
-// Reklam serileri: Google Ads + her Meta reklam hesabı ayrı
+/* ---------- Reklam harcamaları: otomatik çekilen + elle girilen ---------- */
+export const AD_PLATFORMS = ['Meta Ads', 'Google Ads', 'TikTok Ads'];
+const pOrder = (p) => { const i = ['Google Ads', 'Meta Ads', 'TikTok Ads'].indexOf(p); return i < 0 ? 9 : i; };
+const lastDayOf = (ym) => { const [y, m] = ym.split('-').map(Number); return `${ym}-${pad(new Date(y, m, 0).getDate())}`; };
+// Elle girilen kaydın kapsadığı günler (from–to) ve tutarın dağıtıldığı günler (spread).
+// Ay kaydı geçmiş bir aysa ayın tüm günlerine, içinde bulunulan aysa ayın başından bugüne kadarki günlere eşit dağıtılır.
+export function spendSpan(e, today = todayTR()) {
+  if (e.month) { const from = e.month + '-01', to = lastDayOf(e.month); return { from, to, spread: { from, to: e.month === today.slice(0, 7) ? today : to } }; }
+  const from = e.from, to = e.to ?? e.from;
+  return { from, to, spread: { from, to } };
+}
+// Platform başına elle girilen harcamalar: { gün: tutar } ve kapsanan günler. Aynı döneme düşen kayıtlar toplanır.
+let manC = null;
+function manualByPlatform() {
+  const list = adSpends(), today = todayTR();
+  if (manC && manC.list === list && manC.today === today) return manC.out;
+  const out = {};
+  for (const e of list ?? []) {
+    const amount = +e?.amount; if (!e?.platform || !(amount > 0)) continue;
+    const sp = spendSpan(e, today); if (!sp.from || !sp.to || sp.from > sp.to || sp.spread.from > sp.spread.to || dayCount(sp) > 400) continue;
+    const m = (out[e.platform] ??= { days: {}, cover: new Set() });
+    for (const d of daysIn(sp)) m.cover.add(d);
+    const ds = daysIn(sp.spread), per = amount / ds.length;
+    for (const d of ds) m.days[d] = (m.days[d] ?? 0) + per;
+  }
+  manC = { list, today, out }; return out;
+}
+// Reklam serileri: Google Ads, her Meta reklam hesabı ve elle girilen her platform ayrı.
+// Bir platform için elle girilen dönemde o platformun otomatik verisi kullanılmaz; böylece aynı harcama iki kez sayılmaz.
+let serC = null;
 export function adSeries() {
+  const man = manualByPlatform();
+  if (serC && serC.ads === X.ads && serC.man === man) return serC.out;
+  const strip = (p, days) => { const c = man[p]?.cover; if (!c?.size) return days ?? {}; const o = {}; for (const [d, v] of Object.entries(days ?? {})) if (!c.has(d)) o[d] = v; return o; };
   const out = [];
-  if (X.ads?.google?.days) out.push({ key: 'google', label: 'Google Ads', platform: 'Google Ads', days: X.ads.google.days, currency: X.ads.google.currency });
-  for (const [id, a] of Object.entries(X.ads?.meta?.accounts ?? {})) out.push({ key: id, label: 'Meta Ads — ' + (a.label ?? id), platform: 'Meta Ads', days: a.days ?? {}, currency: a.currency });
-  return out;
+  if (X.ads?.google?.days) out.push({ key: 'google', label: 'Google Ads', platform: 'Google Ads', days: strip('Google Ads', X.ads.google.days), currency: X.ads.google.currency, auto: true });
+  for (const [id, a] of Object.entries(X.ads?.meta?.accounts ?? {})) out.push({ key: id, label: 'Meta Ads — ' + (a.label ?? id), platform: 'Meta Ads', days: strip('Meta Ads', a.days), currency: a.currency, auto: true });
+  for (const p of Object.keys(man).sort((a, b) => pOrder(a) - pOrder(b) || a.localeCompare(b, 'tr'))) out.push({ key: 'm:' + p, label: p + ' · elle', platform: p, days: man[p].days, currency: 'TRY', manual: true });
+  serC = { ads: X.ads, man, out }; return out;
 }
 export function adsIn(r) {
   const series = adSeries().map((s) => ({ ...s, total: sum(Object.entries(s.days).filter(([d]) => inR(d, r)), (x) => x[1]) }));
-  return { series, google: sum(series.filter((s) => s.platform === 'Google Ads'), (s) => s.total), meta: sum(series.filter((s) => s.platform === 'Meta Ads'), (s) => s.total), total: sum(series, (s) => s.total) };
+  const by = {};
+  for (const s of series) { const b = (by[s.platform] ??= { platform: s.platform, total: 0, auto: 0, manual: 0, hasAuto: false }); b.total += s.total; if (s.manual) b.manual += s.total; else { b.auto += s.total; b.hasAuto = true; } }
+  const byPlatform = Object.values(by).sort((a, b) => pOrder(a.platform) - pOrder(b.platform) || a.platform.localeCompare(b.platform, 'tr'));
+  return { series, byPlatform, google: by['Google Ads']?.total ?? 0, meta: by['Meta Ads']?.total ?? 0, total: sum(series, (s) => s.total) };
 }
 // Giderler aylık girilir; seçilen döneme düşen pay gün sayısına göre hesaplanır (tam ay seçiliyse tutarın tamamı)
 export const expMonth = (e) => e.month ?? e.date?.slice(0, 7) ?? null;

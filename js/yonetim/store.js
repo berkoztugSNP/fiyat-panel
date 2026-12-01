@@ -12,7 +12,7 @@ const tx = async (stores, mode, fn) => { const db = await open(); return new Pro
 const reqP = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 // Bellek kopyası: hesaplamalar eşzamanlı ve tek kaynaktan yapılır
-export const D = { orders: [], ads: [], expenses: [], meta: {}, labels: {}, ready: false, user: '' };
+export const D = { orders: [], ads: [], expenses: [], adsManual: [], meta: {}, labels: {}, ready: false, user: '' };
 const subs = new Set();
 export const subscribe = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 const emit = () => subs.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
@@ -20,7 +20,7 @@ export const uid = (p = '') => p + Date.now().toString(36) + Math.random().toStr
 
 /* ---------- Ortak kayıt: giderler ve reklam bütçesi tüm kullanıcılar için aynıdır ----------
    Değişiklik bir iş akışıyla depoya yazılır ve 1–2 dakikada herkese yayılır; o zamana kadar bu tarayıcıda "bekleyen" olarak görünür. */
-let SH = null; // { publish, gen, expenses, settings }
+let SH = null; // { publish, gen, expenses, settings, labels, adsManual }
 const PEND = 'sp_yon_pend';
 const pend = () => { try { return JSON.parse(localStorage.getItem(PEND) ?? '[]').filter((o) => !SH?.gen || o.at > SH.gen); } catch { return []; } };
 export const pendingCount = () => (SH ? pend().length : 0);
@@ -37,6 +37,14 @@ function applyShared() {
   for (const o of pend()) if (o.t === 'label.batch') for (const it of o.data.items) { if (it.v == null) delete labels[it.k]; else labels[it.k] = it.v; }
   for (const [k, v] of Object.entries(lq)) { if (v == null) delete labels[k]; else labels[k] = v; }
   D.labels = labels;
+  // Elle girilen reklam harcamaları: bekleyen kayıt, aynı kimlikli kaydın yerine geçer (eski alanlar taşınmaz)
+  const am = (SH.adsManual ?? []).map((x) => ({ ...x }));
+  for (const o of pend()) {
+    const i = am.findIndex((x) => x.id === o.id);
+    if (o.t === 'adspend.upsert') { const rec = { id: o.id, ...o.data, createdAt: am[i]?.createdAt, createdBy: am[i]?.createdBy, _pending: true }; if (i >= 0) am[i] = rec; else am.push(rec); }
+    else if (o.t === 'adspend.delete' && i >= 0) am.splice(i, 1);
+  }
+  D.adsManual = am;
   D.expenses = list; D.meta = { ...D.meta, adBudget: budget, usd };
 }
 async function submit(op) {
@@ -46,7 +54,7 @@ async function submit(op) {
   try { localStorage.setItem(PEND, JSON.stringify([...pend(), { ...full, at: new Date().toISOString() }])); } catch {}
   applyShared(); emit();
 }
-export function refreshShared({ generatedAt, expenses, settings, labels }) { if (!SH) return; SH.gen = generatedAt; SH.expenses = expenses ?? []; SH.settings = settings ?? {}; SH.labels = labels ?? {}; applyShared(); emit(); }
+export function refreshShared({ generatedAt, expenses, settings, labels, adsManual }) { if (!SH) return; SH.gen = generatedAt; SH.expenses = expenses ?? []; SH.settings = settings ?? {}; SH.labels = labels ?? {}; SH.adsManual = Array.isArray(adsManual) ? adsManual : []; applyShared(); emit(); }
 // Barkod etiket: art arda girilen değerler birkaç saniye biriktirilip tek kayıt olarak gönderilir
 let lq = {}, lqT = null;
 export const labelsPending = () => Object.keys(lq).length;
@@ -62,7 +70,7 @@ export async function init(user, shared) {
   D.meta = Object.fromEntries((await reqP(db.transaction('meta').objectStore('meta').getAll())).map((m) => [m.k, m.v]));
   if (shared?.publish) {
     const local = D.expenses, localBudget = D.meta.adBudget;
-    SH = { publish: shared.publish, gen: shared.generatedAt, expenses: shared.expenses ?? [], settings: shared.settings ?? {}, labels: shared.labels ?? {} };
+    SH = { publish: shared.publish, gen: shared.generatedAt, expenses: shared.expenses ?? [], settings: shared.settings ?? {}, labels: shared.labels ?? {}, adsManual: Array.isArray(shared.adsManual) ? shared.adsManual : [] };
     applyShared();
     // Daha önce yalnızca bu tarayıcıda tutulan giderler bir kez ortak kayda aktarılır (aynı kayıt numarasıyla; çoğalmaz)
     let moved = null; try { moved = localStorage.getItem('sp_yon_tasindi'); } catch {}
@@ -99,6 +107,17 @@ export async function del(store, id, note) {
   await tx([store, 'audit'], 'readwrite', (t) => { t.objectStore(store).delete(id); t.objectStore('audit').add({ at: new Date().toISOString(), by: D.user, store, id, changed: ['(silindi)'], note: note ?? null }); });
   D[store] = D[store].filter((x) => x.id !== id); emit();
 }
+/* ---------- Elle girilen reklam harcamaları (herkes için ortak) ----------
+   Kayıt: { id, platform, month: 'YYYY-AA', amount } ya da { id, platform, from, to, amount }. Ortak kayıt yoksa bu tarayıcıda saklanır. */
+const isSpend = (x) => x?.kind === 'adspend';
+export const adSpends = () => (SH ? D.adsManual : D.ads.filter(isSpend));
+const slimSpend = (e) => (e.month ? { platform: e.platform, month: e.month, amount: +e.amount } : { platform: e.platform, from: e.from, to: e.to ?? e.from, amount: +e.amount });
+export async function saveAdSpend(e) {
+  const id = e.id ?? uid('a_');
+  if (SH) { await submit({ t: 'adspend.upsert', id, data: slimSpend(e) }); return id; }
+  await put('ads', { id, kind: 'adspend', ...slimSpend(e) }, 'reklam harcaması'); return id;
+}
+export async function deleteAdSpend(id) { if (SH) return submit({ t: 'adspend.delete', id }); return del('ads', id, 'reklam harcaması'); }
 // Kârlılık ve raporlarda kullanılacak dolar kuru: canlı ya da elle belirlenen (herkes için ortak)
 export async function setUsd(mode, rate) { const usd = { mode: mode === 'manual' && rate > 0 ? 'manual' : 'live', rate: rate > 0 ? rate : D.meta.usd?.rate ?? null }; if (SH) return submit({ t: 'setting.set', data: { usd } }); return setMeta('usd', usd); }
 export async function setMeta(k, v) {
