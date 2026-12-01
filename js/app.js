@@ -62,7 +62,9 @@ $('#loginForm').addEventListener('submit', async (ev) => {
     $('#lp').value = '';
     await start(s);
   } catch (e) {
-    showLogin(e.message === 'auth' ? 'Kullanıcı adı veya şifre hatalı. Kontrol edip tekrar deneyin.' : 'Veriler yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.');
+    showLogin(e.message === 'auth' ? 'Kullanıcı adı veya şifre hatalı. Kontrol edip tekrar deneyin.'
+      : !globalThis.isSecureContext || !globalThis.crypto?.subtle ? 'Bu panel yalnızca güvenli bağlantıda çalışır. Adresi https:// ile başlayarak açın.'
+      : 'Veriler yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.');
   } finally { btn.disabled = false; btn.classList.remove('busy'); btn.removeAttribute('aria-busy'); }
 });
 const logout = () => { sessionStorage.removeItem('sp_s'); location.hash = ''; location.reload(); };

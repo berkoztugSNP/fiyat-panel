@@ -18,6 +18,11 @@
 <link rel="apple-touch-icon" href="img/icon-180.png?v=2">
 <link rel="stylesheet" href="style.css">
 <script>
+  // Panel yalnızca güvenli bağlantıda (https) çalışır (giriş ve şifre çözme tarayıcının güvenli bağlantı özelliğini kullanır).
+  // Adres http:// ile açılırsa hemen https://'e geçilir; yerelde deneme (localhost) hariç.
+  if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) location.replace('https:' + location.href.slice(5));
+</script>
+<script>
   // Tema, ilk boyamadan önce uygulanır (yanıp sönme olmasın)
   try { document.documentElement.dataset.theme = localStorage.getItem('sp_theme') || 'system'; if (localStorage.getItem('sp_side') === '1') document.documentElement.dataset.side = 'mini'; } catch (e) {}
 </script>
