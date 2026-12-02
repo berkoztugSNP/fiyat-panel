@@ -222,5 +222,6 @@ export const cancelSwap = () => { swapTok++; };
 export function swapView(render) {
   const view = $('#view'), tok = ++swapTok;
   const go = () => { if (tok !== swapTok) return; render(); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); labelTables(view); };
-  if (document.startViewTransition && !reduced() && !isPhone()) document.startViewTransition(go); else go();
+  // Hızlı art arda geçişlerde önceki geçiş atlanır; bunun ürettiği "Transition was skipped" hatası yutulur
+  if (document.startViewTransition && !reduced() && !isPhone()) { const vt = document.startViewTransition(go); for (const pr of [vt.ready, vt.finished, vt.updateCallbackDone]) pr?.catch?.(() => {}); } else go();
 }

@@ -1,4 +1,4 @@
-import { buildSegments, equivalents, versusRef, median, bucketLabel, CT_BUCKETS, segKey, norm, classify, compareNote, clarityRank, colorRank } from './core.js';
+import { buildSegments, equivalents, versusRef, median, bucketLabel, CT_BUCKETS, segKey, norm, classify, compareNote, clarityRank, colorRank, parseQuery, describeQuery, queryEmpty, searchProducts as findProducts } from './core.js';
 import { parseMerchantFeed } from './feed.js';
 import { parseSavedPage } from './parse.js';
 import { initShell, toast, openLayer, closeLayer, updateNav, setBadge, swapView, cancelSwap, cssv, isDark } from './ui.js';
@@ -20,6 +20,10 @@ const S = { data: null, products: [], byId: new Map(), segments: null, ref: null
 const brand = (b) => S.data.brands[b];
 const chip = (b) => `<span class="chip b-${b}">${esc(brand(b).short)}</span>`;
 const SERIES = { sina: ['#ebbecb', '#c78a9d'], zen: ['#8e1b2a', '#8e1b2a'], blue: ['#1b2a5c', '#1b2a5c'], ddiamond: ['#e0a800', '#b98a00'], lizay: ['#c62828', '#c62828'], atasay: ['#d35400', '#d35400'] };
+
+// Arama: marka adı da aranır ("zen tektaş"); aramanın nasıl anlaşıldığı ekranda gösterilir
+const bname = (p) => brand(p.brand)?.short;
+const qinfo = (Q, relaxed) => (queryEmpty(Q) ? '' : `<div class="qinfo"><span>Aranan:</span>${describeQuery(Q).map((x) => `<b>${esc(x)}</b>`).join('')}${relaxed ? '<span class="w">Bu karatta ürün yok; ±%5 yakın karatlar gösteriliyor</span>' : ''}</div>`);
 
 /* ---------- Giriş & şifre çözme ---------- */
 async function unlock(user, pass) {
@@ -133,7 +137,7 @@ async function start(s) {
   initShell({
     logout, onTheme: () => { if (S.data) route(true); },
     pages: [...Object.entries(TITLES).map(([id, t]) => ({ id, title: t[0], icon: ICONS[id] })), ...(can('y') ? Object.entries(YON.TITLES).map(([id, t]) => ({ id: 'y/' + id, title: 'Yönetim · ' + t[0], icon: 'i-wallet' })) : []), ...(can('p') ? Object.entries(PZ.TITLES).filter(([id]) => id !== 'menu').map(([id, t]) => ({ id: 'p/' + id, title: 'Pazarlama · ' + t[0], icon: 'i-mega' })) : []), ...(can('m') ? Object.entries(MH.TITLES).map(([id, t]) => ({ id: 'm/' + id, title: 'Müşteri Hizmetleri · ' + t[0], icon: 'i-chat' })) : [])],
-    searchProducts: (q) => { const ws = q.split(' ').filter(Boolean); return S.products.filter((p) => ws.every((w) => (p._n ??= norm(p.name + ' ' + p.code)).includes(norm(w)))).slice(0, 8).map((p) => ({ id: p.id, title: p.name, meta: `${brand(p.brand).short} · ${tl(p.price)}`, thumb: img(p, 'thumb') })); },
+    searchProducts: (q) => { return findProducts(S.products, parseQuery(q), undefined, bname).list.slice(0, 8).map((p) => ({ id: p.id, title: p.name, meta: `${brand(p.brand).short} · ${tl(p.price)}`, thumb: img(p, 'thumb') })); },
     openProduct: (id) => openProduct(id),
   });
   $('#alertBtn').onclick = openAlerts; alertBadge();
@@ -403,7 +407,7 @@ const pages = {
     const f = (S.f_k ??= { q: '', cat: '', model: '', bucket: '', ayar: '', exact: '1', tone: '', sort: 'gap', page: 0 });
     const mine = S.products.filter((p) => p.brand === S.ref && p.ct != null); // karatı bilinmeyen ürünler emsal kıyasına girmez
     view.innerHTML = `<div class="card"><div class="filters">
-      <div style="flex:1;min-width:180px"><label for="k_q">Ürün adı veya kodu</label><input id="k_q" type="search" value="${esc(f.q)}" placeholder="ör. tektaş, SP05498"></div>
+      <div style="flex:1;min-width:180px"><label for="k_q">Ürün adı veya kodu</label><input id="k_q" type="search" value="${esc(f.q)}" placeholder="ör. 3,37 ct su yolu, 0,50 tektaş, SP05498" autocomplete="off"></div>
       <div><label for="k_c">Kategori</label><select id="k_c">${opt(uniq(mine.map((p) => p.cat)).sort(), f.cat, 'Tümü')}</select></div>
       <div><label for="k_m">Model</label><select id="k_m">${opt(uniq(mine.map((p) => p.model)).sort(), f.model, 'Tümü')}</select></div>
       <div><label for="k_k">Karat</label><select id="k_k"><option value="">Tümü</option>${CT_BUCKETS.map((b, i) => `<option value="${i}"${f.bucket === String(i) ? ' selected' : ''}>${b[2]}</option>`).join('')}</select></div>
@@ -418,15 +422,18 @@ const pages = {
       if (!keep) f.page = 0;
       const ck = f.exact + S.ref;
       if (cacheKey !== ck) { cache = mine.map((p) => ({ p, eq: equivalents(p, S.segments, 2, f.exact === '1').map((e) => ({ ...e, n: compareNote(p, e.p) })).sort((a, b) => a.p.price - b.p.price) })).filter((r) => r.eq.length); cacheKey = ck; }
-      const q = norm(f.q).split(' ').filter(Boolean);
-      let rows = cache.filter(({ p }) => (!f.cat || p.cat === f.cat) && (!f.model || p.model === f.model) && (f.bucket === '' || p.bucket === +f.bucket) && (!f.ayar || String(p.ayar) === f.ayar) && (!q.length || q.every((w) => (p._n ??= norm(p.name + ' ' + p.code)).includes(w))));
+      const Q = parseQuery(f.q), anyF = !!(f.cat || f.model || f.bucket !== '' || f.ayar || f.tone);
+      const found = findProducts(cache.filter(({ p }) => (!f.cat || p.cat === f.cat) && (!f.model || p.model === f.model) && (f.bucket === '' || p.bucket === +f.bucket) && (!f.ayar || String(p.ayar) === f.ayar)), Q, (r) => r.p, bname);
+      let rows = found.list;
       if (f.tone) rows = rows.map((r) => ({ ...r, eq: r.eq.filter((e) => e.n.tone === f.tone) })).filter((r) => r.eq.length);
+      // Seçili açılır filtreler aramayı daraltıyorsa: filtreler kaldırılınca kaç sonuç olduğu söylenir
+      const loose = !rows.length && !queryEmpty(Q) && anyF ? findProducts(cache, Q, (r) => r.p, bname).list.length : 0;
       rows.sort({ gap: (a, b) => a.eq[0].n.diffPct - b.eq[0].n.diffPct, price: (a, b) => b.p.price - a.p.price, ct: (a, b) => (b.p.ct ?? 0) - (a.p.ct ?? 0) }[f.sort]);
       const all = rows.flatMap((r) => r.eq), cnt = (t) => all.filter((e) => e.n.tone === t).length;
       const N = 20, pages = Math.ceil(rows.length / N);
       const cell = (mineV, otherV, rank, fmtv = (x) => x) => { if (otherV == null || otherV === '') return '<span class="muted">—</span>'; const a = rank(mineV), b = rank(otherV); const cls = a == null || b == null || Math.abs(b - a) < 1e-9 ? '' : b > a ? ' w' : ' b'; return `<span class="${cls ? 'diffcell' + cls : ''}">${esc(fmtv(otherV))}</span>`; };
       const numRank = (x) => (x == null ? null : +x);
-      $('#kOut').innerHTML = rows.length ? `<div class="grid g4" style="margin-bottom:16px">
+      $('#kOut').innerHTML = qinfo(Q, found.relaxed) + (rows.length ? `<div class="grid g4" style="margin-bottom:16px">
           <div class="card kpi"><div class="l">Muadili bulunan ürünümüz</div><div class="v num">${rows.length.toLocaleString('tr-TR')}</div><div class="s">${all.length.toLocaleString('tr-TR')} rakip eşleşmesi</div></div>
           <div class="card kpi"><div class="l">Rakip avantajlı</div><div class="v num" style="color:var(--up)">${cnt('risk').toLocaleString('tr-TR')}</div><div class="s">Rakip ucuz ve özellikleri benzer ya da daha yüksek</div></div>
           <div class="card kpi"><div class="l">Biz avantajlıyız</div><div class="v num" style="color:var(--down)">${cnt('good').toLocaleString('tr-TR')}</div><div class="s">Biz ucuzuz ya da özelliklerimiz daha yüksek</div></div>
@@ -442,7 +449,8 @@ const pages = {
             <td class="r num">${cell(p.ct, o.ct, numRank, (x) => x.toLocaleString('tr-TR'))}</td><td>${cell(p.color, o.color, colorRank)}</td><td>${cell(p.clarity, o.clarity, clarityRank)}</td><td class="r num">${o.gram ? cell(p.gram, o.gram, numRank, (x) => x.toLocaleString('tr-TR') + ' gr') : '<span class="muted">Belirtilmemiş</span>'}</td>
             <td class="r num"><b>${tl(o.price)}</b></td><td class="r num"><span class="pos ${Math.abs(n.diffPct) < 1 ? 'eq' : n.diffPct < 0 ? 'cheap' : 'exp'}">${n.diffPct < -1 ? '▼ ' : n.diffPct > 1 ? '▲ ' : ''}${pct(n.diffPct)}</span></td>
             <td style="min-width:220px"><span class="verdict ${n.tone}">${esc(n.verdict)}</span>${n.notes.length ? `<ul class="notes">${n.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}</div>
-        ${pages > 1 ? `<div class="pager"><button class="btn small" id="kp"${f.page === 0 ? ' disabled' : ''}>← Önceki</button><span class="small muted">Sayfa ${f.page + 1} / ${pages}</span><button class="btn small" id="kn"${f.page >= pages - 1 ? ' disabled' : ''}>Sonraki →</button></div>` : ''}` : `<div class="card empty"><b>Bu filtrelerde muadili olan ürün yok</b>${f.exact === '1' ? 'Karat eşleşmesini "Yakın karat" yapmayı veya filtreleri genişletmeyi deneyin.' : 'Filtreleri genişletmeyi deneyin.'}</div>`;
+        ${pages > 1 ? `<div class="pager"><button class="btn small" id="kp"${f.page === 0 ? ' disabled' : ''}>← Önceki</button><span class="small muted">Sayfa ${f.page + 1} / ${pages}</span><button class="btn small" id="kn"${f.page >= pages - 1 ? ' disabled' : ''}>Sonraki →</button></div>` : ''}` : loose ? `<div class="card empty"><b>Seçili filtrelerde bu aramaya uyan ürün yok</b>Kategori, model, karat, ayar ya da sonuç filtrelerini kaldırırsanız ${loose.toLocaleString('tr-TR')} ürün çıkıyor.<div class="empty-act"><button class="btn" type="button" id="kClr">Filtreleri kaldır</button></div></div>` : `<div class="card empty"><b>${queryEmpty(Q) ? 'Bu filtrelerde muadili olan ürün yok' : 'Bu aramaya uyan, muadili olan ürün yok'}</b>${f.exact === '1' ? 'Karat eşleşmesini "Yakın karat" yapmayı veya filtreleri genişletmeyi deneyin.' : 'Filtreleri genişletmeyi deneyin.'}</div>`);
+      if ($('#kClr')) $('#kClr').onclick = () => { for (const id of ['#k_c', '#k_m', '#k_k', '#k_a', '#k_t']) $(id).value = ''; draw(); };
       if ($('#kp')) $('#kp').onclick = () => { f.page--; draw(true); scrollTo(0, 0); };
       if ($('#kn')) $('#kn').onclick = () => { f.page++; draw(true); scrollTo(0, 0); };
       S.kRows = rows;
@@ -480,7 +488,7 @@ const pages = {
     const P = S.products;
     const colors = uniq(P.map((p) => p.color).filter(Boolean)).sort(), clar = uniq(P.map((p) => p.clarity).filter(Boolean)).sort();
     view.innerHTML = `<div class="card"><div class="filters">
-      <div style="flex:1;min-width:200px"><label for="p_q">Ürün adı veya kodu</label><input id="p_q" type="search" value="${esc(f.q)}" placeholder="ör. tektaş yüzük, 3000310679"></div>
+      <div style="flex:1;min-width:200px"><label for="p_q">Ürün adı veya kodu</label><input id="p_q" type="search" value="${esc(f.q)}" placeholder="ör. 1 karat tektaş, zen 14 ayar kolye, SP05498" autocomplete="off"></div>
       <div><label for="p_b">Marka</label><select id="p_b">${`<option value="">Tüm markalar</option>` + brandsWithData().map((b) => `<option value="${b}"${f.brand === b ? ' selected' : ''}>${esc(brand(b).name)}</option>`).join('')}</select></div>
       <div><label for="p_c">Kategori</label><select id="p_c">${opt(uniq(P.map((p) => p.cat)).sort(), f.cat, 'Tümü')}</select></div>
       <div><label for="p_m">Model</label><select id="p_m">${opt(uniq(P.map((p) => p.model)).sort(), f.model, 'Tümü')}</select></div>
@@ -493,11 +501,13 @@ const pages = {
     const draw = (keepPage) => {
       Object.assign(f, { q: $('#p_q').value, brand: $('#p_b').value, cat: $('#p_c').value, model: $('#p_m').value, bucket: $('#p_k').value, ayar: $('#p_a').value, color: $('#p_r').value, clarity: $('#p_l').value, sort: $('#p_s').value });
       if (!keepPage) f.page = 0;
-      const q = norm(f.q).split(' ').filter(Boolean);
-      const list = P.filter((p) => (!f.brand || p.brand === f.brand) && (!f.cat || p.cat === f.cat) && (!f.model || p.model === f.model) && (f.bucket === '' || p.bucket === +f.bucket) && (!f.ayar || String(p.ayar) === f.ayar) && (!f.color || p.color === f.color) && (!f.clarity || p.clarity === f.clarity) && (!q.length || q.every((w) => (p._n ??= norm(p.name + ' ' + p.code)).includes(w))));
+      const Q = parseQuery(f.q), anyF = !!(f.brand || f.cat || f.model || f.bucket !== '' || f.ayar || f.color || f.clarity);
+      const found = findProducts(P.filter((p) => (!f.brand || p.brand === f.brand) && (!f.cat || p.cat === f.cat) && (!f.model || p.model === f.model) && (f.bucket === '' || p.bucket === +f.bucket) && (!f.ayar || String(p.ayar) === f.ayar) && (!f.color || p.color === f.color) && (!f.clarity || p.clarity === f.clarity)), Q, undefined, bname);
+      const list = found.list.slice(), loose = !list.length && !queryEmpty(Q) && anyF ? findProducts(P, Q, undefined, bname).list.length : 0;
       list.sort({ price_desc: (a, b) => b.price - a.price, price_asc: (a, b) => a.price - b.price, ct_desc: (a, b) => (b.ct ?? -1) - (a.ct ?? -1), new: (a, b) => (a.first < b.first ? 1 : a.first > b.first ? -1 : 0) }[f.sort]);
       const N = 60, pages = Math.ceil(list.length / N);
-      $('#pList').innerHTML = list.length ? `<div class="small muted" style="margin-bottom:8px">${list.length.toLocaleString('tr-TR')} ürün</div><div class="pgrid">${list.slice(f.page * N, f.page * N + N).map((p) => pcard(p)).join('')}</div>${pages > 1 ? `<div class="pager"><button class="btn small" id="pp"${f.page === 0 ? ' disabled' : ''}>← Önceki</button><span class="small muted">Sayfa ${f.page + 1} / ${pages}</span><button class="btn small" id="pn"${f.page >= pages - 1 ? ' disabled' : ''}>Sonraki →</button></div>` : ''}` : '<div class="card empty"><b>Bu filtrelere uyan ürün yok</b>Arama metnini kısaltmayı veya filtreleri temizlemeyi deneyin.</div>';
+      $('#pList').innerHTML = qinfo(Q, found.relaxed) + (list.length ? `<div class="small muted" style="margin-bottom:8px">${list.length.toLocaleString('tr-TR')} ürün</div><div class="pgrid">${list.slice(f.page * N, f.page * N + N).map((p) => pcard(p)).join('')}</div>${pages > 1 ? `<div class="pager"><button class="btn small" id="pp"${f.page === 0 ? ' disabled' : ''}>← Önceki</button><span class="small muted">Sayfa ${f.page + 1} / ${pages}</span><button class="btn small" id="pn"${f.page >= pages - 1 ? ' disabled' : ''}>Sonraki →</button></div>` : ''}` : loose ? `<div class="card empty"><b>Seçili filtrelerde bu aramaya uyan ürün yok</b>Marka, kategori, model, karat, ayar, renk ya da berraklık filtrelerini kaldırırsanız ${loose.toLocaleString('tr-TR')} ürün çıkıyor.<div class="empty-act"><button class="btn" type="button" id="pClr">Filtreleri kaldır</button></div></div>` : '<div class="card empty"><b>Bu filtrelere uyan ürün yok</b>Arama metnini kısaltmayı veya filtreleri temizlemeyi deneyin.</div>');
+      if ($('#pClr')) $('#pClr').onclick = () => { for (const id of ['#p_b', '#p_c', '#p_m', '#p_k', '#p_a', '#p_r', '#p_l']) $(id).value = ''; draw(); };
       if ($('#pp')) $('#pp').onclick = () => { f.page--; draw(true); scrollTo(0, 0); };
       if ($('#pn')) $('#pn').onclick = () => { f.page++; draw(true); scrollTo(0, 0); };
     };

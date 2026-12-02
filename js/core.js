@@ -53,6 +53,97 @@ export function classify(p) {
   return { cat, model, gem: gemG ?? 'Pırlanta', gemDetail, ct, bucket: bucketOf(ct), color: /^[D-N](\/[D-N])*$/i.test(String(main?.color ?? '').replace(/[\s-]+/g, '/')) ? main.color : null, clarity: main?.clarity ?? null, shape: main?.shape ?? null, erkek, cert, cut, centerCt, centerShare, designed };
 }
 
+/* ---------- Ürün araması ----------
+   Türkçe karakter, büyük/küçük harf, boşluk ve küçük yazım farklarına dayanıklıdır. Sayılar anlamına göre okunur:
+   "3,37", "3.37 ct", "0,50 karat", "50 puan" → karat · "14 ayar", "14k" → ayar · "8,09 gr" → gram ·
+   tek başına küçük sayılar ("1", "5") → karat (1,00 ct), ayar ya da adda geçen sayı ("5 taş") · uzun sayılar ve kodlar (SP05498) → metin. */
+export const fold = (s) => norm(s).replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Arama metni: "F-G" / "E / SI" → "f/g" / "e/si"; noktalama boşluğa çevrilir, sayılardaki virgül ve nokta korunur
+const clean = (s) => s.replace(/\s*\/\s*|(?<=\p{L})-(?=\p{L})/gu, '/').replace(/[.,](?!\d)/g, ' ').replace(/[^\p{L}\p{N}\/.,]+/gu, ' ').replace(/\s+/g, ' ').trim();
+const tidy = (s) => clean(fold(s)), tidyT = (s) => clean(norm(s));
+const pnum = (s) => parseFloat(String(s).replace(',', '.').replace(/^\./, '0.'));
+const AYARS = [8, 9, 10, 14, 18, 21, 22, 24];
+const UNIT = { karat: 'ct', carat: 'ct', krt: 'ct', ct: 'ct', puan: 'pt', pt: 'pt', ayar: 'ayar', kt: 'k', k: 'k', gram: 'gr', gr: 'gr', g: 'gr' };
+const NUM_RE = /(?<![\p{L}\p{N}.,])(\d+(?:[.,]\d+)?|[.,]\d+)\s*(karat|carat|krt|ct|puan|pt|ayar|kt|k|gram|gr|g)?\.?(?![\p{L}\p{N}])/gu;
+const STOP = new Set(['ct', 'karat', 'krt', 'carat', 'ayar', 'gr', 'gram', 'puan', 've', 'ile', 'icin']);
+// Türkçe harf içeren kelimeler Türkçe yazımla birebir aranır ("taş" "tasarım"a takılmasın); İngilizce klavyeyle yazılanlar harf farkı gözetmeden
+const TR = /[ıçğöşü]/;
+const SUFFIX_T = ['larının', 'lerinin', 'ları', 'leri', 'lar', 'ler', 'lık', 'lik', 'luk', 'lük', 'lı', 'li', 'lu', 'lü', 'sı', 'si', 'su', 'sü', 'ın', 'in', 'un', 'ün'];
+const SUFFIX_F = ['larinin', 'lerinin', 'lari', 'leri', 'lar', 'ler', 'lik', 'luk', 'li', 'lu', 'si', 'su', 'in', 'un'];
+const MODEL_ALIAS = { 'Su Yolu': 'suyolu tenis', 'Tektaş': 'tek taş solitaire', 'İkili Tektaş': 'çift taş', 'Beştaş': 'beş taş 5 taş', 'Üçtaş / Tria': 'üç taş 3 taş tria', 'Tamtur': 'tam tur', 'Yarımtur': 'yarım tur' };
+const BASE_MODELS = new Set(['Tasarım', 'Renkli Taşlı']); // sınıflandırmanın yedek adları; aramada anlam taşımaz
+export function parseQuery(raw) {
+  const Q = { raw: String(raw ?? '').trim(), carats: [], ayars: [], grams: [], flex: [], words: [], shown: [] };
+  const rest = norm(Q.raw).replace(NUM_RE, (m, n, u) => {
+    const v = pnum(n), dec = /[.,]/.test(n), unit = u ? UNIT[u] : null;
+    if (!Number.isFinite(v)) return m;
+    if (unit === 'ct') { if (v > 0) Q.carats.push(v); return ' '; }
+    if (unit === 'pt') { if (v > 0) Q.carats.push(Math.round(v) / 100); return ' '; }
+    if (unit === 'ayar' || unit === 'k') { if (!dec && AYARS.includes(v)) { Q.ayars.push(v); return ' '; } return m; }
+    if (unit === 'gr') { const d = (n.split(/[.,]/)[1] ?? '').length; if (v > 0) Q.grams.push({ v, tol: (d ? 0.5 * 10 ** -d : 0.5) + 1e-9 }); return ' '; }
+    if (dec) { if (v > 0 && v <= 30) { Q.carats.push(v); return ' '; } return m; }
+    if (n.length <= 2 && v > 0 && v <= 30) { Q.flex.push(v); return ' '; }
+    return m; // uzun sayılar (ürün kodu) metin olarak aranır
+  });
+  for (const tok of rest.split(/\s+/)) for (const t of tidyT(tok).split(' ')) {
+    const f = fold(t);
+    if (t && !STOP.has(f) && (t.length > 1 || /\d/.test(t))) { Q.words.push({ t, f }); Q.shown.push(t); }
+  }
+  return Q;
+}
+export const queryEmpty = (Q) => !Q || !(Q.carats.length || Q.ayars.length || Q.grams.length || Q.flex.length || Q.words.length);
+// Aramanın nasıl anlaşıldığı (arayüzde gösterilir)
+export function describeQuery(Q) {
+  const f2 = (v) => v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+  return [...Q.carats.map((v) => f2(v) + ' ct'), ...Q.ayars.map((a) => a + ' ayar'), ...Q.grams.map((g) => g.v.toLocaleString('tr-TR') + ' gr'), ...Q.flex.map((n) => `${n} (karat, ayar ya da sayı)`), ...[...new Set(Q.shown)].map((w) => `“${w}”`)];
+}
+function searchIndex(p, extra) {
+  if (p._sx) return p._sx;
+  const text = [p.name, p.code, p.cat, BASE_MODELS.has(p.model) ? '' : p.model, MODEL_ALIAS[p.model], p.gem, p.gemDetail, p.color, p.clarity, p.ayar ? p.ayar + ' ayar' : '', p.metalColor, p.metal, p.cert, p.erkek ? 'erkek' : '', extra].filter(Boolean).join(' ');
+  const h = tidy(text), hT = tidyT(text), words = (x) => [...new Set(x.split(' ').filter((w) => w.length >= 4 && !/\d/.test(w)))];
+  const pairs = (x) => { const a = x.split(' '), o = []; for (let i = 0; i + 1 < a.length; i++) o.push(a[i] + a[i + 1]); return o; }; // "su yolu" ↔ "suyolu", "tek taş" ↔ "tektaş"
+  const cts = p.ct != null ? [p.ct] : [];
+  for (const m of norm(p.name).matchAll(NUM_RE)) { // addaki karat değerleri de geçerlidir (taşlardan hesaplanan karat addakinden biraz farklı olabilir)
+    const u = m[2] ? UNIT[m[2]] : null; let v = pnum(m[1]);
+    if (u === 'pt') v /= 100; else if (u !== 'ct') continue;
+    // Taşlardan hesaplanan karat varsa addaki değer yalnızca ona yakınsa sayılır ("1 Karat Görünümlü" ama 0,35 ct gibi adlar yanıltmasın)
+    if (v > 0 && (p.ct == null || Math.abs(v - p.ct) <= Math.max(0.02, p.ct * 0.1)) && !cts.some((x) => Math.abs(x - v) < 1e-6)) cts.push(v);
+  }
+  const nums = new Set(tidy(p.name).match(/(?<![\p{L}\d.,])\d+(?![.,]?\d)/gu) ?? []); // adda tek başına geçen sayılar ("5 taş", "3 sıra")
+  return (p._sx = { h, hT, pairs: pairs(h), pairsT: pairs(hT), words: words(h), wordsT: words(hT), cts, nums });
+}
+// En çok bir harf farkı (eksik, fazla, yanlış ya da yer değiştirmiş harf)
+function near1(a, b) {
+  if (Math.abs(a.length - b.length) > 1 || a[0] !== b[0]) return false;
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (i === a.length && i === b.length) return true;
+  const ra = a.slice(i), rb = b.slice(i);
+  return ra.slice(1) === rb.slice(1) || ra.slice(1) === rb || ra === rb.slice(1) || (ra.length > 1 && ra[0] === rb[1] && ra[1] === rb[0] && ra.slice(2) === rb.slice(2));
+}
+function wordHit({ t, f }, ix) {
+  const tr = TR.test(t), w = tr ? t : f, h = tr ? ix.hT : ix.h;
+  if (h.includes(w) || (tr ? ix.pairsT : ix.pairs).some((j) => j.startsWith(w))) return true;
+  if (/\d/.test(w)) return false; // kodlarda yaklaşık eşleşme yapılmaz
+  for (const s of tr ? SUFFIX_T : SUFFIX_F) if (w.length - s.length >= 3 && w.endsWith(s) && h.includes(w.slice(0, -s.length))) return true; // pırlantalı → pırlanta, yüzükler → yüzük
+  if (w.length >= 5) for (const x of tr ? ix.wordsT : ix.words) if (near1(w, x) || (x.length > w.length && near1(w, x.slice(0, w.length)))) return true; // küçük yazım hataları
+  return false;
+}
+// relax: karat tam tutmuyorsa ±%5 yakın karatlar
+export function matchProduct(p, Q, relax = false, extra) {
+  if (queryEmpty(Q)) return true;
+  const ix = searchIndex(p, typeof extra === 'function' ? extra(p) : extra);
+  const ctOk = (v) => { const tol = relax ? Math.max(0.01, v * 0.05) : 0.005; return ix.cts.some((x) => Math.abs(x - v) <= tol + 1e-9); };
+  return Q.carats.every(ctOk) && Q.ayars.every((a) => +p.ayar === a) && Q.grams.every((g) => p.gram != null && Math.abs(p.gram - g.v) <= g.tol)
+    && Q.flex.every((n) => ctOk(n) || +p.ayar === n || ix.nums.has(String(n))) && Q.words.every((w) => wordHit(w, ix));
+}
+// Sonuç yoksa ve aramada karat varsa yakın karatlara bakılır; { list, relaxed } döner
+export function searchProducts(list, Q, get = (x) => x, extra) {
+  if (queryEmpty(Q)) return { list, relaxed: false };
+  const strict = list.filter((x) => matchProduct(get(x), Q, false, extra));
+  if (strict.length || !(Q.carats.length || Q.flex.length)) return { list: strict, relaxed: false };
+  return { list: list.filter((x) => matchProduct(get(x), Q, true, extra)), relaxed: true };
+}
+
 export const segKey = (p) => [p.cat, p.model, p.gem, p.bucket, p.ayar ?? 0, p.cert ?? ''].join('|');
 export const segLabel = (p) => `${p.ct != null ? bucketLabel(p.bucket) + ' ' : ''}${p.model} ${p.gem === 'Pırlanta' ? 'Pırlanta ' : p.model === 'Renkli Taşlı' ? '' : p.gem + ' '}${p.cat}${p.ayar ? ' · ' + p.ayar + ' ayar' : ''}${p.cert ? ' · ' + p.cert : ''}`;
 
