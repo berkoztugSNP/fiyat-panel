@@ -123,9 +123,9 @@ function initPalette({ pages, searchProducts, openProduct }) {
   let items = [], sel = 0;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const render = () => {
-    const q = input.value.trim().toLocaleLowerCase('tr-TR');
+    const raw = input.value.trim(), q = raw.toLocaleLowerCase('tr-TR');
     const pg = pages.filter((p) => !q || p.title.toLocaleLowerCase('tr-TR').includes(q));
-    const pr = q.length >= 2 ? searchProducts(q) : [];
+    const pr = q.length >= 2 ? searchProducts(raw) : []; // ürün araması yazılanı olduğu gibi alır (büyük "I" İngilizce klavyede "i" sayılır)
     items = [...pg.map((p) => ({ kind: 'page', ...p })), ...pr.map((p) => ({ kind: 'prod', ...p }))];
     sel = Math.min(sel, Math.max(0, items.length - 1));
     let html = '', i = 0;
@@ -221,7 +221,12 @@ let swapTok = 0;
 export const cancelSwap = () => { swapTok++; };
 export function swapView(render) {
   const view = $('#view'), tok = ++swapTok;
-  const go = () => { if (tok !== swapTok) return; render(); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); labelTables(view); };
-  // Hızlı art arda geçişlerde önceki geçiş atlanır; bunun ürettiği "Transition was skipped" hatası yutulur
-  if (document.startViewTransition && !reduced() && !isPhone()) { const vt = document.startViewTransition(go); for (const pr of [vt.ready, vt.finished, vt.updateCallbackDone]) pr?.catch?.(() => {}); } else go();
+  const go = () => {
+    if (tok !== swapTok) return;
+    // Sayfa çizilirken hata olursa eski sayfa yeni başlığın altında kalmaz; hata konsola yazılır
+    try { render(); } catch (e) { console.error(e); view.innerHTML = '<div class="card empty"><b>Bu sayfa açılamadı</b>Sayfayı yenileyip tekrar deneyin.</div>'; }
+    view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); labelTables(view);
+  };
+  // Hızlı art arda geçişlerde önceki geçiş atlanır; yalnızca bunun ürettiği "Transition was skipped" hatası yutulur
+  if (document.startViewTransition && !reduced() && !isPhone()) { const vt = document.startViewTransition(go); vt.ready.catch(() => {}); vt.finished.catch(() => {}); } else go();
 }

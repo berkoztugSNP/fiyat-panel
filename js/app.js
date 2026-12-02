@@ -1,4 +1,4 @@
-import { buildSegments, equivalents, versusRef, median, bucketLabel, CT_BUCKETS, segKey, norm, classify, compareNote, clarityRank, colorRank, parseQuery, describeQuery, queryEmpty, searchProducts as findProducts } from './core.js';
+import { buildSegments, equivalents, versusRef, median, bucketLabel, CT_BUCKETS, segKey, norm, classify, compareNote, clarityRank, colorRank, parseQuery, describeQuery, queryEmpty, searchProducts as findProducts, warmSearch } from './core.js';
 import { parseMerchantFeed } from './feed.js';
 import { parseSavedPage } from './parse.js';
 import { initShell, toast, openLayer, closeLayer, updateNav, setBadge, swapView, cancelSwap, cssv, isDark } from './ui.js';
@@ -23,7 +23,10 @@ const SERIES = { sina: ['#ebbecb', '#c78a9d'], zen: ['#8e1b2a', '#8e1b2a'], blue
 
 // Arama: marka adı da aranır ("zen tektaş"); aramanın nasıl anlaşıldığı ekranda gösterilir
 const bname = (p) => brand(p.brand)?.short;
-const qinfo = (Q, relaxed) => (queryEmpty(Q) ? '' : `<div class="qinfo"><span>Aranan:</span>${describeQuery(Q).map((x) => `<b>${esc(x)}</b>`).join('')}${relaxed ? '<span class="w">Bu karatta ürün yok; ±%5 yakın karatlar gösteriliyor</span>' : ''}</div>`);
+// Aramanın nasıl anlaşıldığı. relaxed: ±%5 yakın karatlar gösteriliyor · inF: açılır filtreler seçili · exact: filtreler kaldırılınca tam bu karatta kaç ürün var (düğmeyle)
+const qinfo = (Q, relaxed, inF, exact, clrId) => (queryEmpty(Q) ? '' : `<div class="qinfo"><span>Aranan:</span>${describeQuery(Q).map((x) => `<b>${esc(x)}</b>`).join('')}${relaxed ? `<span class="w">${inF ? 'Seçili filtrelerde bu karatta ürün yok' : 'Bu karatta ürün yok'}; ±%5 yakın karatlar gösteriliyor</span>` : ''}${relaxed && exact ? `<span>Filtreler kaldırılınca ${exact.toLocaleString('tr-TR')} ürün tam bu karatta.</span><button class="btn small" type="button" id="${clrId}">Filtreleri kaldır</button>` : ''}</div>`);
+// "Filtreleri kaldır": açılır filtreler sıfırlanır; telefonda "Filtreler" düğmesindeki sayı da güncellenir
+const clearFilters = (view, ids, draw) => { for (const id of ids) $(id).value = ''; view.querySelector('.filters')?.dispatchEvent(new Event('change')); draw(); };
 
 /* ---------- Giriş & şifre çözme ---------- */
 async function unlock(user, pass) {
@@ -115,7 +118,7 @@ async function liveCheck() {
     const s = JSON.parse(sessionStorage.getItem('sp_s') ?? 'null'); if (!s) return;
     const data = await loadData(s.key, s.rk);
     if (data.generatedAt <= S.data.generatedAt) return;
-    S.data = data; hydrate(); S.evCache = null;
+    S.data = data; hydrate(); S.evCache = null; warmSearch(S.products, bname);
     YON.refresh(S.data.yonetim, S.data.generatedAt); if (can('p')) PZ.refresh(S.data.pazar, S.data.generatedAt);
     alertBadge(); banners();
     const app = document.documentElement.dataset.app; if (app === 'f' || !app) route(true);
@@ -128,6 +131,7 @@ async function start(s) {
   S.data = await loadData(s.key, s.rk);
   S.user = s.user;
   const withData = hydrate();
+  warmSearch(S.products, bname); // ürün araması dizini boşta kalan zamanlarda hazırlanır
   const sel = $('#refSel');
   sel.innerHTML = withData.map((b) => `<option value="${b}">${esc(brand(b).name)}</option>`).join('');
   sel.value = S.ref ?? '';
@@ -137,7 +141,11 @@ async function start(s) {
   initShell({
     logout, onTheme: () => { if (S.data) route(true); },
     pages: [...Object.entries(TITLES).map(([id, t]) => ({ id, title: t[0], icon: ICONS[id] })), ...(can('y') ? Object.entries(YON.TITLES).map(([id, t]) => ({ id: 'y/' + id, title: 'Yönetim · ' + t[0], icon: 'i-wallet' })) : []), ...(can('p') ? Object.entries(PZ.TITLES).filter(([id]) => id !== 'menu').map(([id, t]) => ({ id: 'p/' + id, title: 'Pazarlama · ' + t[0], icon: 'i-mega' })) : []), ...(can('m') ? Object.entries(MH.TITLES).map(([id, t]) => ({ id: 'm/' + id, title: 'Müşteri Hizmetleri · ' + t[0], icon: 'i-chat' })) : [])],
-    searchProducts: (q) => { return findProducts(S.products, parseQuery(q), undefined, bname).list.slice(0, 8).map((p) => ({ id: p.id, title: p.name, meta: `${brand(p.brand).short} · ${tl(p.price)}`, thumb: img(p, 'thumb') })); },
+    searchProducts: (q) => {
+      const Q = parseQuery(q); if (queryEmpty(Q)) return []; // yalnızca "karat", "ayar" ya da noktalama: ürün listelenmez
+      const r = findProducts(S.products, Q, undefined, bname, { pool: S.products, limit: 8 });
+      return r.list.map((p) => ({ id: p.id, title: p.name, meta: `${brand(p.brand).short} · ${tl(p.price)}${r.relaxed && p.ct != null ? ` · yakın karat: ${p.ct.toLocaleString('tr-TR')} ct` : ''}`, thumb: img(p, 'thumb') }));
+    },
     openProduct: (id) => openProduct(id),
   });
   $('#alertBtn').onclick = openAlerts; alertBadge();
@@ -422,18 +430,19 @@ const pages = {
       if (!keep) f.page = 0;
       const ck = f.exact + S.ref;
       if (cacheKey !== ck) { cache = mine.map((p) => ({ p, eq: equivalents(p, S.segments, 2, f.exact === '1').map((e) => ({ ...e, n: compareNote(p, e.p) })).sort((a, b) => a.p.price - b.p.price) })).filter((r) => r.eq.length); cacheKey = ck; }
-      const Q = parseQuery(f.q), anyF = !!(f.cat || f.model || f.bucket !== '' || f.ayar || f.tone);
-      const found = findProducts(cache.filter(({ p }) => (!f.cat || p.cat === f.cat) && (!f.model || p.model === f.model) && (f.bucket === '' || p.bucket === +f.bucket) && (!f.ayar || String(p.ayar) === f.ayar)), Q, (r) => r.p, bname);
+      const Q = parseQuery(f.q), anyF = !!(f.cat || f.model || f.bucket !== '' || f.ayar || f.tone), so = { pool: S.products };
+      const found = findProducts(cache.filter(({ p }) => (!f.cat || p.cat === f.cat) && (!f.model || p.model === f.model) && (f.bucket === '' || p.bucket === +f.bucket) && (!f.ayar || String(p.ayar) === f.ayar)), Q, (r) => r.p, bname, so);
       let rows = found.list;
       if (f.tone) rows = rows.map((r) => ({ ...r, eq: r.eq.filter((e) => e.n.tone === f.tone) })).filter((r) => r.eq.length);
-      // Seçili açılır filtreler aramayı daraltıyorsa: filtreler kaldırılınca kaç sonuç olduğu söylenir
-      const loose = !rows.length && !queryEmpty(Q) && anyF ? findProducts(cache, Q, (r) => r.p, bname).list.length : 0;
+      // Seçili açılır filtreler aramayı daraltıyorsa (sonuç yok ya da yalnızca yakın karat): filtreler kaldırılınca kaç sonuç olduğu söylenir
+      const rel = found.relaxed && rows.length > 0, wide = anyF && !queryEmpty(Q) && (!rows.length || rel) ? findProducts(cache, Q, (r) => r.p, bname, so) : null;
+      const loose = wide && !rows.length ? wide.list.length : 0, exact = rel && wide && !wide.relaxed ? wide.list.length : 0;
       rows.sort({ gap: (a, b) => a.eq[0].n.diffPct - b.eq[0].n.diffPct, price: (a, b) => b.p.price - a.p.price, ct: (a, b) => (b.p.ct ?? 0) - (a.p.ct ?? 0) }[f.sort]);
       const all = rows.flatMap((r) => r.eq), cnt = (t) => all.filter((e) => e.n.tone === t).length;
       const N = 20, pages = Math.ceil(rows.length / N);
       const cell = (mineV, otherV, rank, fmtv = (x) => x) => { if (otherV == null || otherV === '') return '<span class="muted">—</span>'; const a = rank(mineV), b = rank(otherV); const cls = a == null || b == null || Math.abs(b - a) < 1e-9 ? '' : b > a ? ' w' : ' b'; return `<span class="${cls ? 'diffcell' + cls : ''}">${esc(fmtv(otherV))}</span>`; };
       const numRank = (x) => (x == null ? null : +x);
-      $('#kOut').innerHTML = qinfo(Q, found.relaxed) + (rows.length ? `<div class="grid g4" style="margin-bottom:16px">
+      $('#kOut').innerHTML = qinfo(Q, rel, anyF, exact, 'kClr') + (rows.length ? `<div class="grid g4" style="margin-bottom:16px">
           <div class="card kpi"><div class="l">Muadili bulunan ürünümüz</div><div class="v num">${rows.length.toLocaleString('tr-TR')}</div><div class="s">${all.length.toLocaleString('tr-TR')} rakip eşleşmesi</div></div>
           <div class="card kpi"><div class="l">Rakip avantajlı</div><div class="v num" style="color:var(--up)">${cnt('risk').toLocaleString('tr-TR')}</div><div class="s">Rakip ucuz ve özellikleri benzer ya da daha yüksek</div></div>
           <div class="card kpi"><div class="l">Biz avantajlıyız</div><div class="v num" style="color:var(--down)">${cnt('good').toLocaleString('tr-TR')}</div><div class="s">Biz ucuzuz ya da özelliklerimiz daha yüksek</div></div>
@@ -450,7 +459,7 @@ const pages = {
             <td class="r num"><b>${tl(o.price)}</b></td><td class="r num"><span class="pos ${Math.abs(n.diffPct) < 1 ? 'eq' : n.diffPct < 0 ? 'cheap' : 'exp'}">${n.diffPct < -1 ? '▼ ' : n.diffPct > 1 ? '▲ ' : ''}${pct(n.diffPct)}</span></td>
             <td style="min-width:220px"><span class="verdict ${n.tone}">${esc(n.verdict)}</span>${n.notes.length ? `<ul class="notes">${n.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}</div>
         ${pages > 1 ? `<div class="pager"><button class="btn small" id="kp"${f.page === 0 ? ' disabled' : ''}>← Önceki</button><span class="small muted">Sayfa ${f.page + 1} / ${pages}</span><button class="btn small" id="kn"${f.page >= pages - 1 ? ' disabled' : ''}>Sonraki →</button></div>` : ''}` : loose ? `<div class="card empty"><b>Seçili filtrelerde bu aramaya uyan ürün yok</b>Kategori, model, karat, ayar ya da sonuç filtrelerini kaldırırsanız ${loose.toLocaleString('tr-TR')} ürün çıkıyor.<div class="empty-act"><button class="btn" type="button" id="kClr">Filtreleri kaldır</button></div></div>` : `<div class="card empty"><b>${queryEmpty(Q) ? 'Bu filtrelerde muadili olan ürün yok' : 'Bu aramaya uyan, muadili olan ürün yok'}</b>${f.exact === '1' ? 'Karat eşleşmesini "Yakın karat" yapmayı veya filtreleri genişletmeyi deneyin.' : 'Filtreleri genişletmeyi deneyin.'}</div>`);
-      if ($('#kClr')) $('#kClr').onclick = () => { for (const id of ['#k_c', '#k_m', '#k_k', '#k_a', '#k_t']) $(id).value = ''; draw(); };
+      if ($('#kClr')) $('#kClr').onclick = () => clearFilters(view, ['#k_c', '#k_m', '#k_k', '#k_a', '#k_t'], draw);
       if ($('#kp')) $('#kp').onclick = () => { f.page--; draw(true); scrollTo(0, 0); };
       if ($('#kn')) $('#kn').onclick = () => { f.page++; draw(true); scrollTo(0, 0); };
       S.kRows = rows;
@@ -502,12 +511,13 @@ const pages = {
       Object.assign(f, { q: $('#p_q').value, brand: $('#p_b').value, cat: $('#p_c').value, model: $('#p_m').value, bucket: $('#p_k').value, ayar: $('#p_a').value, color: $('#p_r').value, clarity: $('#p_l').value, sort: $('#p_s').value });
       if (!keepPage) f.page = 0;
       const Q = parseQuery(f.q), anyF = !!(f.brand || f.cat || f.model || f.bucket !== '' || f.ayar || f.color || f.clarity);
-      const found = findProducts(P.filter((p) => (!f.brand || p.brand === f.brand) && (!f.cat || p.cat === f.cat) && (!f.model || p.model === f.model) && (f.bucket === '' || p.bucket === +f.bucket) && (!f.ayar || String(p.ayar) === f.ayar) && (!f.color || p.color === f.color) && (!f.clarity || p.clarity === f.clarity)), Q, undefined, bname);
-      const list = found.list.slice(), loose = !list.length && !queryEmpty(Q) && anyF ? findProducts(P, Q, undefined, bname).list.length : 0;
+      const so = { pool: P }, found = findProducts(P.filter((p) => (!f.brand || p.brand === f.brand) && (!f.cat || p.cat === f.cat) && (!f.model || p.model === f.model) && (f.bucket === '' || p.bucket === +f.bucket) && (!f.ayar || String(p.ayar) === f.ayar) && (!f.color || p.color === f.color) && (!f.clarity || p.clarity === f.clarity)), Q, undefined, bname, so);
+      const list = found.list.slice(), wide = anyF && !queryEmpty(Q) && (!list.length || found.relaxed) ? findProducts(P, Q, undefined, bname, so) : null;
+      const loose = wide && !list.length ? wide.list.length : 0, exact = found.relaxed && wide && !wide.relaxed ? wide.list.length : 0;
       list.sort({ price_desc: (a, b) => b.price - a.price, price_asc: (a, b) => a.price - b.price, ct_desc: (a, b) => (b.ct ?? -1) - (a.ct ?? -1), new: (a, b) => (a.first < b.first ? 1 : a.first > b.first ? -1 : 0) }[f.sort]);
       const N = 60, pages = Math.ceil(list.length / N);
-      $('#pList').innerHTML = qinfo(Q, found.relaxed) + (list.length ? `<div class="small muted" style="margin-bottom:8px">${list.length.toLocaleString('tr-TR')} ürün</div><div class="pgrid">${list.slice(f.page * N, f.page * N + N).map((p) => pcard(p)).join('')}</div>${pages > 1 ? `<div class="pager"><button class="btn small" id="pp"${f.page === 0 ? ' disabled' : ''}>← Önceki</button><span class="small muted">Sayfa ${f.page + 1} / ${pages}</span><button class="btn small" id="pn"${f.page >= pages - 1 ? ' disabled' : ''}>Sonraki →</button></div>` : ''}` : loose ? `<div class="card empty"><b>Seçili filtrelerde bu aramaya uyan ürün yok</b>Marka, kategori, model, karat, ayar, renk ya da berraklık filtrelerini kaldırırsanız ${loose.toLocaleString('tr-TR')} ürün çıkıyor.<div class="empty-act"><button class="btn" type="button" id="pClr">Filtreleri kaldır</button></div></div>` : '<div class="card empty"><b>Bu filtrelere uyan ürün yok</b>Arama metnini kısaltmayı veya filtreleri temizlemeyi deneyin.</div>');
-      if ($('#pClr')) $('#pClr').onclick = () => { for (const id of ['#p_b', '#p_c', '#p_m', '#p_k', '#p_a', '#p_r', '#p_l']) $(id).value = ''; draw(); };
+      $('#pList').innerHTML = qinfo(Q, found.relaxed && list.length > 0, anyF, exact, 'pClr') + (list.length ? `<div class="small muted" style="margin-bottom:8px">${list.length.toLocaleString('tr-TR')} ürün</div><div class="pgrid">${list.slice(f.page * N, f.page * N + N).map((p) => pcard(p)).join('')}</div>${pages > 1 ? `<div class="pager"><button class="btn small" id="pp"${f.page === 0 ? ' disabled' : ''}>← Önceki</button><span class="small muted">Sayfa ${f.page + 1} / ${pages}</span><button class="btn small" id="pn"${f.page >= pages - 1 ? ' disabled' : ''}>Sonraki →</button></div>` : ''}` : loose ? `<div class="card empty"><b>Seçili filtrelerde bu aramaya uyan ürün yok</b>Marka, kategori, model, karat, ayar, renk ya da berraklık filtrelerini kaldırırsanız ${loose.toLocaleString('tr-TR')} ürün çıkıyor.<div class="empty-act"><button class="btn" type="button" id="pClr">Filtreleri kaldır</button></div></div>` : '<div class="card empty"><b>Bu filtrelere uyan ürün yok</b>Arama metnini kısaltmayı veya filtreleri temizlemeyi deneyin.</div>');
+      if ($('#pClr')) $('#pClr').onclick = () => clearFilters(view, ['#p_b', '#p_c', '#p_m', '#p_k', '#p_a', '#p_r', '#p_l'], draw);
       if ($('#pp')) $('#pp').onclick = () => { f.page--; draw(true); scrollTo(0, 0); };
       if ($('#pn')) $('#pn').onclick = () => { f.page++; draw(true); scrollTo(0, 0); };
     };
